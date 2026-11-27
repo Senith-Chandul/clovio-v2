@@ -331,6 +331,7 @@ class ChatRef(BaseModel):
 
 class MessageIn(BaseModel):
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    id: uuid.UUID | None = None  # chosen by the browser, so its copy and the server's are one message
 
 
 class MessageOut(BaseModel):

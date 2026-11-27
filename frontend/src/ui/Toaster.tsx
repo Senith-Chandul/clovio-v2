@@ -1,17 +1,25 @@
 import { X } from 'lucide-react';
-import { dismiss, useToasts } from './toast';
+import { dismiss, pause, resume, useToasts } from './toast';
 
 export default function Toaster() {
   const toasts = useToasts();
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4">
+    <div role="status" aria-live="polite" className="clv-toaster clv-float-bottom">
       {toasts.map((t) => (
-        <div key={t.id} className="pointer-events-auto flex items-center gap-3 rounded-full bg-inverse py-2 pl-5 pr-2 text-[13px] text-on-inverse shadow-float animate-slide-up">
-          <span>{t.text}</span>
+        <div
+          key={t.id}
+          className="clv-toast"
+          data-state={t.leaving ? 'closed' : 'open'}
+          onPointerEnter={() => pause(t.id)}
+          onPointerLeave={() => resume(t.id)}
+          onFocus={() => pause(t.id)}
+          onBlur={() => resume(t.id)}
+        >
+          <span className="min-w-0">{t.text}</span>
           {t.undo && (
             <button
               type="button"
-              className="rounded-full px-3 py-1 font-semibold text-on-inverse underline-offset-2 hover:underline"
+              className="min-h-9 flex-none rounded-full px-3 font-semibold text-on-inverse underline-offset-2 hover:underline"
               onClick={() => {
                 t.undo?.();
                 dismiss(t.id);
@@ -20,7 +28,7 @@ export default function Toaster() {
               Undo
             </button>
           )}
-          <button type="button" aria-label="Dismiss" className="rounded-full p-1.5 opacity-70 hover:opacity-100" onClick={() => dismiss(t.id)}>
+          <button type="button" aria-label="Dismiss" className="flex h-9 w-9 flex-none items-center justify-center rounded-full opacity-70 hover:opacity-100" onClick={() => dismiss(t.id)}>
             <X size={14} aria-hidden="true" />
           </button>
         </div>

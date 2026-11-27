@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Play, Shuffle, Sparkles } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
+import { prefetchProjectViews } from '../../api/queries';
 import AppShell from '../../layout/AppShell';
 import AssistBar from '../assist/AssistBar';
 import { ProjectChat } from '../chat/ChatThread';
 import { fmtDate, isManager } from '../../lib/format';
 import { EditableText } from '../../ui/Editable';
+import { Skeleton, SkeletonCards } from '../../ui/Skeleton';
+import Tabs from '../../ui/Tabs';
 import { toast } from '../../ui/toast';
 import { keys, useProject, useTasks } from '../projects/queries';
 import MeetingsPanel from './MeetingsPanel';
@@ -28,23 +31,34 @@ const VIEWS = [
   { id: 'chat', label: 'Chat' },
   { id: 'people', label: 'People' },
 ] as const;
+type View = (typeof VIEWS)[number]['id'];
 
 export default function ProjectPage() {
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const view = params.get('view') ?? 'list';
+  const view: View = VIEWS.find((v) => v.id === params.get('view'))?.id ?? 'list';
   const taskId = params.get('task');
   const project = useProject(id);
   const tasks = useTasks(id);
   const qc = useQueryClient();
   const [rebalancing, setRebalancing] = useState(false);
 
+  // Opening a task is a step Back undoes; switching views replaces the entry, so Back leaves the project.
   const setParam = (key: string, value: string | null) =>
-    setParams((p) => {
-      if (value) p.set(key, value);
-      else p.delete(key);
-      return p;
-    });
+    setParams(
+      (p) => {
+        if (value) p.set(key, value);
+        else p.delete(key);
+        return p;
+      },
+      { replace: key === 'view' },
+    );
+
+  // Once the project is in, load its other views in the background so switching between them never waits.
+  const ready = Boolean(project.data && tasks.data);
+  useEffect(() => {
+    if (ready) prefetchProjectViews(qc, id);
+  }, [ready, id, qc]);
 
   const rename = useMutation({
     mutationFn: (name: string) => api.patch(`/api/projects/${id}`, { name }),
@@ -89,10 +103,9 @@ export default function ProjectPage() {
   }
   if (!project.data || !tasks.data) {
     return (
-      <AppShell title="Loading project…">
-        <section className="clv-card">
-          <p className="text-[13px] text-ink-muted">Loading workspace and tasks…</p>
-        </section>
+      <AppShell title={project.data?.name || <Skeleton className="h-7 w-56 max-w-full align-middle" />}>
+        <Skeleton className="h-11 w-full max-w-xl rounded-full" />
+        <SkeletonCards rows={6} label="Loading the project" />
       </AppShell>
     );
   }
@@ -125,27 +138,22 @@ export default function ProjectPage() {
       }
       subtitle={subtitle}
       actions={
-        <>
-          <div className="clv-tabs" role="tablist" aria-label="Views">
-            {VIEWS.map((v) => (
-              <button key={v.id} type="button" role="tab" aria-selected={view === v.id} className="clv-tab" onClick={() => setParam('view', v.id === 'list' ? null : v.id)}>
-                {v.label}
-              </button>
-            ))}
-          </div>
-          {canManage && all.length > 0 && (
+        canManage && all.length > 0 ? (
+          <>
             <button type="button" className="clv-btn clv-btn-secondary" onClick={() => setRebalancing(true)}>
               <Shuffle aria-hidden="true" /> Rebalance
             </button>
-          )}
-          {canManage && p.status === 'planning' && all.length > 0 && (
-            <button type="button" className="clv-btn clv-btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>
-              <Play aria-hidden="true" /> Start the project
-            </button>
-          )}
-        </>
+            {p.status === 'planning' && (
+              <button type="button" className="clv-btn clv-btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>
+                <Play aria-hidden="true" /> {start.isPending ? 'Starting…' : 'Start the project'}
+              </button>
+            )}
+          </>
+        ) : undefined
       }
     >
+      <Tabs items={VIEWS} value={view} label="Views" onChange={(v) => setParam('view', v === 'list' ? null : v)} />
+
       {p.status === 'planning' && (
         <section className="clv-card gap-2">
           {all.length === 0 && p.milestones.length === 0 ? (

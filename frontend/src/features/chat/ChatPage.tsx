@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, FolderKanban } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import AppShell from '../../layout/AppShell';
+import { usePrefetch } from '../../lib/prefetch';
 import Avatar from '../../ui/Avatar';
+import { Skeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import ChatThread from './ChatThread';
 import { useChats } from './queries';
@@ -15,6 +17,7 @@ export default function ChatPage() {
   const qc = useQueryClient();
   const chats = useChats();
   const open = chats.data?.chats.find((c) => c.id === id);
+  const prefetch = usePrefetch();
 
   const direct = useMutation({
     mutationFn: (userId: string) => api.post<{ id: string }>('/api/chats/direct', { user_id: userId }).then((r) => r.data.id),
@@ -42,9 +45,14 @@ export default function ChatPage() {
               {chats.data.people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}
             </select>
           )}
+          {chats.isPending && (
+            <div className="flex flex-col gap-3 py-1" role="status" aria-label="Loading your chats">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full rounded-[var(--radius-lg)]" />)}
+            </div>
+          )}
           {chats.data?.chats.length === 0 && <p className="text-[13px] text-ink-muted">No chats yet. Each project you join has one.</p>}
           {chats.data?.chats.map((c) => (
-            <NavLink key={c.id} to={`/chat/${c.id}`} className="clv-nav-item h-auto min-h-14 gap-3 py-2">
+            <NavLink key={c.id} to={`/chat/${c.id}`} className="clv-nav-item h-auto min-h-14 gap-3 py-2" {...prefetch(`/chat/${c.id}`)}>
               {c.kind === 'project' ? (
                 <span className="clv-stat-icon"><FolderKanban aria-hidden="true" /></span>
               ) : (
@@ -65,13 +73,13 @@ export default function ChatPage() {
           {open ? (
             <>
               <div className="flex items-center gap-2">
-                <Link to="/chat" className="clv-icon-btn h-9 w-9 bg-ground lg:hidden" aria-label="All chats">
+                <Link to="/chat" className="clv-icon-btn flex-none bg-ground lg:hidden" aria-label="All chats">
                   <ArrowLeft aria-hidden="true" />
                 </Link>
                 <h2 className="clv-card-title min-w-0 flex-1 truncate">{open.title}</h2>
-                {open.project_id && <Link to={`/projects/${open.project_id}`} className="clv-btn clv-btn-outline">Open project</Link>}
+                {open.project_id && <Link to={`/projects/${open.project_id}`} className="clv-btn clv-btn-outline flex-none">Open project</Link>}
               </div>
-              <ChatThread key={open.id} chatId={open.id} className="h-[calc(100vh-17rem)] min-h-64" />
+              <ChatThread key={open.id} chatId={open.id} className="clv-chat-height" />
             </>
           ) : (
             <p className="py-12 text-center text-[13px] text-ink-muted">

@@ -50,6 +50,24 @@
 
   --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #4f46e5;
 
+  /*
+   * Motion. Things arrive on a decelerating curve and leave faster on an accelerating one; sheets use the
+   * softer curve iOS sheets use. Durations stay short so motion never makes anyone wait.
+   */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-quick: 180ms;
+  --dur-slide: 280ms;
+  --dur-sheet: 380ms;
+
+  /* Layout: the gutter grows past the notch in landscape; the phone tab bar's height. */
+  --gutter-l: max(16px, env(safe-area-inset-left));
+  --gutter-r: max(16px, env(safe-area-inset-right));
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --tabbar-h: 64px;
+
   color-scheme: light;
 }
 
@@ -185,12 +203,31 @@
 }
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* Locking scroll for a dialog doesn't make the page jump sideways. */
+    scrollbar-gutter: stable;
+    background: var(--ground);
+  }
+  html.clv-locked { overflow: hidden; }
+
   body {
     margin: 0;
     font-family: var(--font-sans);
     background: var(--ground);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
+    /* A long word or pasted link wraps instead of pushing the layout wider than the screen. */
+    overflow-wrap: break-word;
+  }
+
+  :where(button, a, input, select, textarea, label, summary, [role="button"], [role="tab"]) {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  :where(a, input, select, textarea) {
+    transition: box-shadow var(--dur-quick) var(--ease-out), background-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out);
   }
 
   * {
@@ -222,22 +259,35 @@
   .clv-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .clv-btn svg { width: 16px; height: 16px; flex: none; }
   .clv-btn-primary { background: var(--primary); color: var(--on-primary); }
-  .clv-btn-primary:hover:not(:disabled) { background: var(--primary-strong); }
   .clv-btn-secondary { background: var(--surface); color: var(--ink); }
-  .clv-btn-secondary:hover:not(:disabled) { background: var(--surface-sunken); }
   .clv-btn-inverse { background: var(--inverse); color: var(--on-inverse); }
   .clv-btn-outline { height: 34px; padding: 0 14px; font-size: 12px; background: var(--surface); color: var(--ink-muted); box-shadow: inset 0 0 0 1px var(--line); }
-  .clv-btn-outline:hover:not(:disabled) { color: var(--ink); }
   .clv-btn-sm { height: 36px; padding: 0 14px; font-size: 13px; }
   .clv-icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-full); background: var(--surface); color: var(--ink-muted); cursor: pointer; }
-  .clv-icon-btn:hover { color: var(--ink); }
+  .clv-icon-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .clv-icon-btn svg { width: 18px; height: 18px; }
+
+  /* Press: a short, slight give under the finger or click. Hover only where a pointer can hover, so a tapped
+     button on a phone doesn't stay in its hover colour. */
+  .clv-btn, .clv-icon-btn, .clv-event-open {
+    transition: background-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out),
+      box-shadow var(--dur-quick) var(--ease-out), opacity var(--dur-quick) var(--ease-out), transform var(--dur-press) var(--ease-out);
+  }
+  .clv-btn:active:not(:disabled), .clv-icon-btn:active:not(:disabled), .clv-event-open:active { transform: scale(0.96); }
+  @media (hover: hover) {
+    .clv-btn-primary:hover:not(:disabled) { background: var(--primary-strong); }
+    .clv-btn-secondary:hover:not(:disabled) { background: var(--surface-sunken); }
+    .clv-btn-inverse:hover:not(:disabled) { opacity: 0.88; }
+    .clv-btn-outline:hover:not(:disabled) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-subtle); }
+    .clv-icon-btn:hover:not(:disabled) { color: var(--ink); }
+    .clv-event-open:hover { color: var(--primary-strong); }
+  }
   .clv-icon-btn .clv-dot { position: absolute; top: 11px; right: 12px; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--danger); box-shadow: 0 0 0 2px var(--surface); }
 
   /* Tabs: a pill row on the ground, or a segmented control inside a card */
-  .clv-tabs { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-full); background: var(--surface); }
-  .clv-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; }
-  .clv-tab:hover { color: var(--ink); }
+  .clv-tabs { position: relative; display: inline-flex; flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-full); background: var(--surface); }
+  .clv-tab { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--ink-muted); font: inherit; font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; transition: color var(--dur-quick) var(--ease-out), background-color var(--dur-quick) var(--ease-out); }
+  @media (hover: hover) { .clv-tab:hover { color: var(--ink); } }
   .clv-tab[aria-current="page"], .clv-tab[aria-selected="true"] { background: var(--inverse); color: var(--on-inverse); font-weight: 600; }
   .clv-tab .clv-nav-dot { width: 6px; height: 6px; }
   .clv-segmented { display: flex; gap: var(--space-1); padding: var(--space-1); border-radius: var(--radius-full); background: var(--ground); }
@@ -262,6 +312,11 @@
   /* Compact pill for inline edits in lists and cards (selects, dates, hours): not in the bundle */
   .clv-select { height: 32px; min-width: 0; padding: 0 12px; box-sizing: border-box; border: 0; border-radius: var(--radius-full); background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-size: 12px; }
   .clv-select:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+  .clv-input, .clv-select { transition: box-shadow var(--dur-quick) var(--ease-out), background-color var(--dur-quick) var(--ease-out); }
+  @media (hover: hover) {
+    .clv-input:hover:not(:focus-visible):not(:disabled), .clv-select:hover:not(:focus-visible):not(:disabled) { box-shadow: inset 0 0 0 1px var(--ink-subtle); }
+  }
+  .clv-input:disabled, .clv-select:disabled { opacity: 0.6; cursor: not-allowed; }
 
   /* Chip */
   .clv-chip { display: inline-flex; align-items: center; gap: var(--space-1); padding: 3px 9px; border-radius: var(--radius-full); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; background: var(--ground); color: var(--ink-muted); }
@@ -307,7 +362,8 @@
   .clv-nav-label { padding: 0 10px 6px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
   .clv-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--ink-muted); font: inherit; font-size: 14px; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; }
   .clv-nav-item svg { width: 18px; height: 18px; flex: none; }
-  .clv-nav-item:hover { background: var(--surface-sunken); color: var(--ink); }
+  .clv-nav-item { transition: background-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out); }
+  @media (hover: hover) { .clv-nav-item:hover { background: var(--surface-sunken); color: var(--ink); } }
   .clv-nav-item[aria-current="page"] { background: var(--primary-soft); color: var(--primary-strong); font-weight: 600; }
   .clv-nav-count { margin-left: auto; padding: 1px 7px; border-radius: var(--radius-full); font-size: 11px; font-weight: 600; background: var(--ground); color: var(--ink-muted); }
   .clv-nav-dot { width: 8px; height: 8px; flex: none; border-radius: var(--radius-full); }
@@ -326,7 +382,7 @@
   .clv-ring { position: relative; display: inline-flex; flex: none; }
   .clv-ring-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .clv-track { stroke: var(--primary-soft); fill: none; }
-  .clv-value { stroke: var(--primary); fill: none; }
+  .clv-value { stroke: var(--primary); fill: none; transition: stroke-dasharray 700ms var(--ease-out); }
   .clv-gauge { position: relative; width: 200px; height: 112px; }
   .clv-gauge-label { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; }
   .clv-gauge-number { font-size: 34px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -334,11 +390,11 @@
 
   /* Workload bars: one bar per member, a dashed fair-share line */
   .clv-bars { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; height: 130px; padding-bottom: 22px; }
-  .clv-bar { position: relative; justify-self: center; width: 34px; border-radius: 10px 10px 4px 4px; background: var(--chart-soft); }
+  .clv-bar { position: relative; justify-self: center; width: 34px; border-radius: 10px 10px 4px 4px; background: var(--chart-soft); transition: height 600ms var(--ease-out), background-color var(--dur-quick) var(--ease-out); }
   .clv-bar-over { background: var(--primary); }
   .clv-bar-value { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 3px; font-size: 12px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .clv-bar-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); padding-top: 6px; font-size: 11px; color: var(--ink-muted); white-space: nowrap; }
-  .clv-fair-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink); }
+  .clv-fair-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink); transition: bottom 600ms var(--ease-out); }
 
   /* Heatmap */
   .clv-heat { display: grid; gap: var(--space-1); font-variant-numeric: tabular-nums; }
@@ -377,4 +433,136 @@
   .clv-event-open { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border: 0; border-radius: var(--radius-full); background: var(--surface); color: var(--ink); cursor: pointer; }
   .clv-event-open svg { width: 14px; height: 14px; }
   .clv-event-tag { padding: 2px 8px; border-radius: var(--radius-full); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: var(--surface); color: var(--ink); }
+
+  /* ── App frame. Desktop: sidebar and content. Phone and tablet: a top bar and a bottom tab bar. ── */
+  .clv-app { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-4); min-height: 100vh; min-height: 100dvh; box-sizing: border-box; padding: 16px var(--gutter-r) 16px var(--gutter-l); background: var(--ground); }
+  .clv-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .clv-page { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+  .clv-page-title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+  @media (min-width: 640px) { .clv-page-title { font-size: 28px; line-height: 34px; } }
+  @media (min-width: 1024px) { .clv-app { flex-direction: row; align-items: flex-start; } }
+  @media (max-width: 1023.98px) {
+    .clv-app { padding-top: 0; padding-bottom: calc(var(--tabbar-h) + 24px + var(--safe-b)); }
+  }
+
+  .clv-topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0 calc(-1 * var(--gutter-r)) 0 calc(-1 * var(--gutter-l)); padding: env(safe-area-inset-top) var(--gutter-r) 0 var(--gutter-l); min-height: calc(60px + env(safe-area-inset-top)); box-sizing: border-box; background: var(--ground); }
+  .clv-tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + var(--safe-b)) max(8px, env(safe-area-inset-left)); background: var(--surface); box-shadow: 0 -1px 0 var(--line); }
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .clv-topbar { background: color-mix(in srgb, var(--ground) 82%, transparent); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+    .clv-tabbar { background: color-mix(in srgb, var(--surface) 84%, transparent); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+  }
+  .clv-tabbar-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; border-radius: 14px; color: var(--ink-subtle); font-size: 11px; font-weight: 600; text-decoration: none; transition: color var(--dur-quick) var(--ease-out); }
+  .clv-tabbar-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 54px; height: 30px; border-radius: var(--radius-full); transition: background-color var(--dur-quick) var(--ease-out), transform var(--dur-press) var(--ease-out); }
+  .clv-tabbar-icon svg { width: 20px; height: 20px; }
+  .clv-tabbar-item:active .clv-tabbar-icon { transform: scale(0.9); }
+  .clv-tabbar-item[aria-current="page"] { color: var(--primary-strong); }
+  .clv-tabbar-item[aria-current="page"] .clv-tabbar-icon { background: var(--primary-soft); }
+  .clv-badge { position: absolute; top: -3px; right: 6px; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: var(--radius-full); background: var(--danger); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface); animation: clv-pop-in var(--dur-slide) var(--ease-out) both; }
+
+  /* Things that float above the bottom edge (toasts, the bulk-edit bar) clear the tab bar on phones. */
+  .clv-float-bottom { bottom: calc(16px + var(--safe-b)); }
+  @media (max-width: 1023.98px) { .clv-float-bottom { bottom: calc(var(--tabbar-h) + 12px + var(--safe-b)); } }
+
+  /* ── Segmented tabs that scroll sideways when they don't fit, with a thumb that slides to the choice ── */
+  .clv-tabs-scroll { display: flex; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; border-radius: var(--radius-full); }
+  .clv-tabs-scroll::-webkit-scrollbar { display: none; }
+  .clv-tab-thumb { position: absolute; top: var(--space-1); bottom: var(--space-1); left: 0; z-index: 0; border-radius: var(--radius-full); background: var(--inverse); opacity: 0; pointer-events: none; transition: transform var(--dur-slide) var(--ease-out), width var(--dur-slide) var(--ease-out); }
+  .clv-tabs[data-thumb] .clv-tab-thumb { opacity: 1; }
+  .clv-tabs[data-thumb] .clv-tab[aria-selected="true"] { background: transparent; }
+
+  /* ── Dialogs: centred cards on wide screens, bottom sheets on phones; the task drawer slides from the side ── */
+  .clv-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .clv-overlay[data-state="closed"] { pointer-events: none; }
+  .clv-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--scrim) 45%, transparent); }
+  .clv-scrim[data-state="open"] { animation: clv-fade-in var(--dur-slide) var(--ease-out) both; }
+  .clv-scrim[data-state="closed"] { animation: clv-fade-out var(--dur-slide) var(--ease-in) both; }
+  .clv-dialog { position: relative; display: flex; flex-direction: column; width: 100%; max-height: 90vh; max-height: 90dvh; overflow: hidden; border-radius: var(--radius-2xl); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-float); outline: none; }
+  .clv-dialog-body { overflow-y: auto; overscroll-behavior: contain; }
+  .clv-dialog[data-state="open"] { animation: clv-pop-in var(--dur-slide) var(--ease-out) backwards; }
+  .clv-dialog[data-state="closed"] { animation: clv-pop-out var(--dur-quick) var(--ease-in) both; }
+  .clv-drawer { position: absolute; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: 100%; max-width: 32rem; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); box-shadow: var(--shadow-float); outline: none; }
+  .clv-drawer[data-state="open"] { animation: clv-drawer-in var(--dur-sheet) var(--ease-sheet) backwards; }
+  .clv-drawer[data-state="closed"] { animation: clv-drawer-out var(--dur-slide) var(--ease-in) both; }
+  .clv-grabber-zone { display: none; }
+  @media (max-width: 639.98px) {
+    .clv-overlay { align-items: flex-end; padding: 0; }
+    .clv-dialog, .clv-drawer { top: auto; max-width: none; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px - env(safe-area-inset-top)); border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; padding-bottom: var(--safe-b); }
+    .clv-drawer { position: relative; height: calc(100dvh - 32px - env(safe-area-inset-top)); }
+    .clv-dialog[data-state="open"], .clv-drawer[data-state="open"] { animation: clv-sheet-in var(--dur-sheet) var(--ease-sheet) backwards; }
+    .clv-dialog[data-state="closed"], .clv-drawer[data-state="closed"] { animation: clv-sheet-out var(--dur-slide) var(--ease-in) both; }
+    /* The grabber and header drag the sheet down; they take touches themselves instead of scrolling the page. */
+    .clv-grabber-zone { display: flex; flex: none; justify-content: center; padding: 8px 0 2px; touch-action: none; cursor: grab; }
+    .clv-drag-handle { touch-action: none; }
+  }
+  .clv-grabber { width: 38px; height: 5px; border-radius: var(--radius-full); background: var(--line); }
+
+  /* ── Menus that drop from a button ── */
+  .clv-popover { transform-origin: top right; }
+  .clv-popover[data-state="open"] { animation: clv-drop-in var(--dur-quick) var(--ease-out) both; }
+  .clv-popover[data-state="closed"] { animation: clv-fade-out 120ms var(--ease-in) both; }
+
+  /* ── Toasts ── */
+  .clv-toaster { position: fixed; left: 0; right: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: 0 var(--gutter-r) 0 var(--gutter-l); pointer-events: none; }
+  .clv-toast { display: flex; align-items: center; gap: var(--space-3); max-width: 100%; padding: 8px 8px 8px 20px; box-sizing: border-box; border-radius: var(--radius-full); background: var(--inverse); color: var(--on-inverse); font-size: 13px; box-shadow: var(--shadow-float); pointer-events: auto; }
+  .clv-toast[data-state="open"] { animation: clv-toast-in var(--dur-slide) var(--ease-out) both; }
+  .clv-toast[data-state="closed"] { animation: clv-toast-out var(--dur-quick) var(--ease-in) both; }
+
+  /* ── Loading placeholders: the page's shape appears at once and breathes until the content lands ── */
+  .clv-skeleton { display: block; border-radius: var(--radius-sm); background: var(--line); background: color-mix(in srgb, var(--ink) 9%, transparent); animation: clv-fade-in 200ms 150ms backwards, clv-breathe 1.6s 350ms ease-in-out infinite; }
+  /* Placeholders stay invisible for the first 150 ms: a quick load goes straight to the content, with no flash. */
+  .clv-progress { height: 6px; overflow: hidden; border-radius: var(--radius-full); background: var(--primary-soft); }
+  .clv-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width 600ms var(--ease-out); }
+
+  /* The microphone shows it's listening with a soft ring, so it never looks idle while recording. */
+  .clv-listening { animation: clv-listen 1.4s var(--ease-out) infinite; }
+
+  /* Values that move when the data changes (timeline bars, chart lines). */
+  .clv-geometry { transition: left 500ms var(--ease-out), width 500ms var(--ease-out), background-color var(--dur-quick) var(--ease-out); }
+  .clv-pending { opacity: 0.6; }
+  .clv-offline { display: flex; align-items: center; gap: var(--space-2); padding: 10px 14px; border-radius: var(--radius-lg); background: var(--warning-soft); color: var(--warning-text); font-size: 13px; font-weight: 600; animation: clv-pop-in var(--dur-slide) var(--ease-out) both; }
+  a.clv-card { transition: box-shadow var(--dur-quick) var(--ease-out), transform var(--dur-press) var(--ease-out); }
+  a.clv-card:active { transform: scale(0.99); }
 }
+
+@keyframes clv-fade-in { from { opacity: 0; } }
+@keyframes clv-fade-out { to { opacity: 0; } }
+@keyframes clv-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@keyframes clv-pop-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes clv-drop-in { from { opacity: 0; transform: translateY(-6px) scale(0.97); } }
+@keyframes clv-sheet-in { from { transform: translateY(100%); } }
+@keyframes clv-sheet-out { to { transform: translateY(100%); } }
+@keyframes clv-drawer-in { from { transform: translateX(100%); } }
+@keyframes clv-drawer-out { to { transform: translateX(100%); } }
+@keyframes clv-toast-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } }
+@keyframes clv-toast-out { to { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@keyframes clv-breathe { 50% { opacity: 0.5; } }
+@keyframes clv-listen { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent); } to { box-shadow: 0 0 0 12px transparent; } }
+
+/* Touch screens: 16px text in fields so iPhones don't zoom in on focus, and bigger targets for fingers. */
+@media (pointer: coarse) {
+  .clv-input, .clv-select, .clv-search input { font-size: max(16px, 1em) !important; }
+  .clv-select { min-height: 40px; }
+  input[type="checkbox"]:not(.sr-only) { width: 22px !important; height: 22px !important; }
+  .clv-event-open { width: 40px; height: 40px; }
+}
+
+/* Reduce Motion: no sliding, scaling or breathing; things simply appear. Spinners keep turning, since they
+   tell people work is under way. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .animate-spin { animation-duration: 1s !important; animation-iteration-count: infinite !important; }
+}
+
+/* Reduce Transparency: solid bars. Increase Contrast: stronger lines and secondary text. */
+@media (prefers-reduced-transparency: reduce) {
+  .clv-topbar { background: var(--ground) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .clv-tabbar { background: var(--surface) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  :root { --line: #94a3b8; --ink-muted: #334155; --ink-subtle: #475569; }
+  [data-theme="dark"] { --line: #64748b; --ink-muted: #e2e8f0; --ink-subtle: #cbd5e1; }
+}
+
+/* The open chat fills the screen down to its message box: below the header on desktop, above the tab bar on phones. */
+.clv-chat-height { height: calc(100vh - 17rem); height: calc(100dvh - 17rem); min-height: 16rem; }
+@media (max-width: 1023.98px) { .clv-chat-height { height: calc(100vh - 24rem); height: calc(100dvh - 24rem - var(--safe-b)); } }

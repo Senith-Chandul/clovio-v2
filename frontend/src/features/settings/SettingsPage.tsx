@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
-import type { Calendars, MeIn, Provider } from '../../api/types';
+import type { MeIn, Provider } from '../../api/types';
+import { q } from '../../api/queries';
 import AppShell from '../../layout/AppShell';
 import { splitSkills } from '../../lib/format';
 import Badge from '../../ui/Badge';
@@ -16,7 +17,7 @@ const LABEL: Record<Provider, string> = { google: 'Google Calendar', microsoft: 
 export default function SettingsPage() {
   const qc = useQueryClient();
   const { data: me } = useMe();
-  const cals = useQuery({ queryKey: ['calendars'], queryFn: () => api.get<Calendars>('/api/calendars').then((r) => r.data) });
+  const cals = useQuery(q.calendars());
 
   const save = useMutation({
     mutationFn: (patch: MeIn) => api.patch('/api/me', patch),

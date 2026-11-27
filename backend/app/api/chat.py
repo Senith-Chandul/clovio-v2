@@ -123,7 +123,14 @@ def read_messages(chat_id: uuid.UUID, user: User = Depends(get_current_user), db
 @router.post("/chats/{chat_id}/messages", response_model=MessageOut, status_code=status.HTTP_201_CREATED)
 def send_message(chat_id: uuid.UUID, body: MessageIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     chat = _chat(db, chat_id, user)
+    if body.id and (sent := db.get(Message, body.id)) is not None:
+        # A retry of a message that already arrived (a dropped connection, or sent again on reconnect).
+        if sent.conversation_id != chat.id or sent.sender_id != user.id:
+            raise HTTPException(status.HTTP_409_CONFLICT, "That message id is taken.")
+        return MessageOut(id=sent.id, sender_id=user.id, sender_name=user.name, body=sent.body, created_at=sent.created_at)
     message = Message(conversation_id=chat.id, sender_id=user.id, body=body.body)
+    if body.id:
+        message.id = body.id
     db.add(message)
     _mark_read(db, chat.id, user.id)
     db.commit()

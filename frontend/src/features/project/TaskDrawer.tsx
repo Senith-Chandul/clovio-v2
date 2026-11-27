@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Trash2, X } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { Project, Task, TaskEvent } from '../../api/types';
 import { STATUS_LABEL, fmtDate, splitSkills } from '../../lib/format';
+import { useArrivals, useDismiss, useModal, useSwipeDown } from '../../lib/motion';
 import { DateField, EditableText, HoursField } from '../../ui/Editable';
 import { toast } from '../../ui/toast';
 import { keys, useTaskActions, useTaskEvents } from '../projects/queries';
@@ -54,11 +56,13 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
   const others = tasks.filter((t) => t.id !== task.id && !task.depends_on.includes(t.id));
   const change = actions.change.bind(null, task);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const { closing, dismiss } = useDismiss(onClose);
+  const panelRef = useRef<HTMLElement>(null);
+  const historyRef = useRef<HTMLElement>(null);
+  useModal(panelRef, dismiss);
+  const swipe = useSwipeDown(panelRef, dismiss);
+  useArrivals(historyRef, events.data);
+  const state = closing ? 'closed' : 'open';
 
   const addNote = useMutation({
     mutationFn: (text: string) => api.post(`/api/tasks/${task.id}/notes`, { text }),
@@ -73,10 +77,15 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
     if (note.trim()) addNote.mutate(note.trim());
   };
 
-  return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-scrim/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside role="dialog" aria-modal="true" aria-label={task.title} className="flex h-full w-full max-w-lg flex-col gap-5 overflow-y-auto bg-surface p-6 shadow-float">
-        <div className="flex items-start gap-2">
+  return createPortal(
+    <div className="clv-overlay" data-state={state}>
+      <div className="clv-scrim" data-state={state} onClick={dismiss} aria-hidden="true" />
+      <aside ref={panelRef} role="dialog" aria-modal="true" aria-label={task.title} tabIndex={-1} data-state={state} className="clv-drawer">
+        <div className="clv-grabber-zone" {...swipe} aria-hidden="true">
+          <span className="clv-grabber" />
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-5 sm:p-6">
+        <div className="clv-drag-handle flex items-start gap-2" {...swipe}>
           <EditableText ariaLabel="Title" className="min-w-0 flex-1 rounded-md bg-transparent text-title font-bold focus:bg-surface-sunken" value={task.title} onSave={(title) => change({ title }, 'Renamed')} />
           {canManage && (
             <button
@@ -86,14 +95,14 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
               onClick={() => {
                 if (window.confirm(`Delete "${task.title}"? This can't be undone.`)) {
                   actions.remove.mutate([task.id], { onSuccess: () => toast('Task deleted') });
-                  onClose();
+                  dismiss();
                 }
               }}
             >
               <Trash2 aria-hidden="true" />
             </button>
           )}
-          <button type="button" className="clv-icon-btn h-9 w-9 bg-ground" aria-label="Close" onClick={onClose}>
+          <button type="button" className="clv-icon-btn h-9 w-9 bg-ground" aria-label="Close" onClick={dismiss}>
             <X aria-hidden="true" />
           </button>
         </div>
@@ -147,14 +156,14 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
           )}
         </Field>
 
-        <section className="flex flex-col gap-3 border-t border-line pt-4">
+        <section ref={historyRef} className="flex flex-col gap-3 border-t border-line pt-4">
           <h3 className="text-[14px] font-bold">Notes and history</h3>
           <form onSubmit={submitNote} className="flex gap-2">
-            <input aria-label="Add a note" className="clv-input" placeholder="Add a note, e.g. supplies are delivered" value={note} onChange={(e) => setNote(e.target.value)} />
-            <button type="submit" className="clv-btn clv-btn-secondary bg-ground" disabled={addNote.isPending}>Add</button>
+            <input aria-label="Add a note" enterKeyHint="send" className="clv-input" placeholder="Add a note, e.g. supplies are delivered" value={note} onChange={(e) => setNote(e.target.value)} />
+            <button type="submit" className="clv-btn clv-btn-secondary bg-ground" disabled={addNote.isPending || !note.trim()}>{addNote.isPending ? 'Adding…' : 'Add'}</button>
           </form>
           {events.data?.map((event) => (
-            <div key={event.id} className="text-[12px]">
+            <div key={event.id} data-arrive={event.id} className="text-[12px]">
               {event.kind === 'note' ? (
                 <div className="rounded-lg bg-surface-sunken px-3 py-2">
                   <div className="font-semibold">{event.actor_name ?? 'Someone'}{event.source === 'voice' && ' (by voice)'}</div>
@@ -167,7 +176,9 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
             </div>
           ))}
         </section>
+        </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }

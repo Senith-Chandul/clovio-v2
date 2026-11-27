@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../../api/client';
-import type { Project, ProjectSummary, Task, TaskEvent, TaskIn, TaskPatch } from '../../api/types';
+import { q } from '../../api/queries';
+import type { Task, TaskEvent, TaskIn, TaskPatch } from '../../api/types';
 import { toast } from '../../ui/toast';
 
 export const keys = {
@@ -10,23 +11,9 @@ export const keys = {
   events: (taskId: string) => ['events', taskId] as const,
 };
 
-export const useProjects = () =>
-  useQuery({ queryKey: keys.projects, queryFn: () => api.get<ProjectSummary[]>('/api/projects').then((r) => r.data) });
-
-export const useProject = (id: string) =>
-  useQuery({
-    queryKey: keys.project(id),
-    queryFn: () => api.get<Project>(`/api/projects/${id}`).then((r) => r.data),
-    refetchInterval: 30_000,
-  });
-
-/** Polled, so other people's changes show up within seconds. */
-export const useTasks = (projectId: string) =>
-  useQuery({
-    queryKey: keys.tasks(projectId),
-    queryFn: () => api.get<Task[]>(`/api/projects/${projectId}/tasks`).then((r) => r.data),
-    refetchInterval: 10_000,
-  });
+export const useProjects = () => useQuery(q.projects());
+export const useProject = (id: string) => useQuery(q.project(id));
+export const useTasks = (projectId: string) => useQuery(q.tasks(projectId));
 
 export const useTaskEvents = (taskId: string) =>
   useQuery({ queryKey: keys.events(taskId), queryFn: () => api.get<TaskEvent[]>(`/api/tasks/${taskId}/events`).then((r) => r.data) });
@@ -62,8 +49,22 @@ export function useTaskActions(projectId: string) {
 
   const create = useMutation({
     // Fields with server defaults (status, description, skills) may be left out.
-    mutationFn: (body: Partial<TaskIn> & Pick<TaskIn, 'title'>) => api.post<Task>(`/api/projects/${projectId}/tasks`, body).then((r) => r.data),
-    onError: (error) => toast(errorMessage(error, "Couldn't add the task.")),
+    mutationFn: (body: Partial<TaskIn> & Pick<TaskIn, 'title' | 'id'>) => api.post<Task>(`/api/projects/${projectId}/tasks`, body).then((r) => r.data),
+    // The browser picks the id, so the new row appears at once and the server's copy replaces it in place.
+    onMutate: (body) => {
+      const now = new Date().toISOString();
+      return optimistic((tasks) => [
+        ...tasks,
+        {
+          project_id: projectId, milestone_id: null, description: '', status: 'todo', estimate_hours: null, due_date: null,
+          required_skills: [], assignee_id: null, assignee_locked: false, assignment_note: '', position: tasks.length,
+          started_at: null, completed_at: null, created_at: now, updated_at: now, depends_on: [], at_risk: false,
+          ...body,
+          id: body.id as string,
+        } as Task,
+      ]);
+    },
+    onError: (error, _body, context) => rollback(error, "Couldn't add the task.", context),
     onSettled: refresh,
   });
 

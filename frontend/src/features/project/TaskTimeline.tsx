@@ -89,7 +89,7 @@ export default function TaskTimeline({ project, tasks, onOpen }: { project: Proj
                     <Track weeks={weeks} deadline={deadline}>
                       {start && t.forecast_finish ? (
                         <span
-                          className={`absolute top-1/2 h-3 -translate-y-1/2 rounded-full ${t.at_risk ? 'bg-danger' : 'bg-primary'}`}
+                          className={`clv-geometry absolute top-1/2 h-3 -translate-y-1/2 rounded-full ${t.at_risk ? 'bg-danger' : 'bg-primary'}`}
                           style={{ left: `${at(start)}%`, width: `max(6px, ${at(t.forecast_finish) - at(start) + 100 / days}%)` }}
                           title={`${short(day(start))} to ${short(day(t.forecast_finish))}${t.at_risk ? ', after its due date' : ''}`}
                         />

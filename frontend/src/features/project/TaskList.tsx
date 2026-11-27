@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../../api/client';
 import type { Member, Milestone, Project, Task, TaskStatus } from '../../api/types';
 import { STATUS_LABEL, STATUSES, fmtDate } from '../../lib/format';
+import { newId } from '../../lib/id';
+import { useArrivals } from '../../lib/motion';
 import { DateField, EditableText, HoursField } from '../../ui/Editable';
 import { toast } from '../../ui/toast';
 import { keys, useTaskActions } from '../projects/queries';
@@ -56,7 +58,7 @@ export default function TaskList({ project, tasks, canManage, onOpen }: Props) {
       {canManage && <AddMilestone projectId={project.id} />}
 
       {ids.length > 0 && (
-        <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-2 self-center rounded-[22px] bg-inverse px-4 py-2 text-on-inverse shadow-float">
+        <div role="toolbar" aria-label="Change the selected tasks" className="clv-float-bottom sticky z-10 flex max-w-full flex-wrap items-center justify-center gap-2 self-center rounded-[22px] bg-inverse px-3 py-2 text-on-inverse shadow-float animate-[clv-toast-in_280ms_cubic-bezier(0.22,1,0.36,1)_backwards] sm:px-4">
           <span className="px-1 text-[13px] font-semibold">{ids.length} selected</span>
           <select aria-label="Set the status of the selected tasks" className="clv-select" value="" onChange={(e) => bulk({ status: e.target.value as TaskStatus }, `Moved ${ids.length} to ${STATUS_LABEL[e.target.value as TaskStatus].toLowerCase()}`)}>
             <option value="" disabled>Status</option>
@@ -102,16 +104,18 @@ function MilestoneGroup({ project, milestone, tasks, canManage, selected, onTogg
     onError: (error) => toast(errorMessage(error, "Couldn't save the milestone.")),
   });
   const done = tasks.filter((t) => t.status === 'done').length;
+  const box = useRef<HTMLElement>(null);
+  useArrivals(box, tasks);
 
   const addTask = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    actions.create.mutate({ id: crypto.randomUUID(), title: title.trim(), milestone_id: milestone?.id ?? null });
+    actions.create.mutate({ id: newId(), title: title.trim(), milestone_id: milestone?.id ?? null });
     setTitle('');
   };
 
   return (
-    <section className="clv-card gap-1">
+    <section ref={box} className="clv-card gap-1">
       <div className="clv-card-head flex-wrap pb-2">
         <div className="min-w-48 flex-1">
           {milestone && canManage ? (
@@ -133,7 +137,7 @@ function MilestoneGroup({ project, milestone, tasks, canManage, selected, onTogg
       ))}
 
       <form onSubmit={addTask} className="border-t border-line pt-3">
-        <input aria-label={`Add a task to ${milestone?.title ?? 'no milestone'}`} className="clv-select h-9 w-full text-[13px]" placeholder="Add a task, then press Enter" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input aria-label={`Add a task to ${milestone?.title ?? 'no milestone'}`} className="clv-select h-9 w-full text-[13px]" enterKeyHint="done" placeholder="Add a task, then press Enter" value={title} onChange={(e) => setTitle(e.target.value)} />
       </form>
     </section>
   );
@@ -145,17 +149,20 @@ function TaskRow({ task, members, checked, onToggle, onOpen, actions }: {
 }) {
   const done = task.status === 'done';
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-2.5">
-      <input type="checkbox" aria-label={`Select ${task.title}`} className="h-4 w-4 accent-primary" checked={checked} onChange={() => onToggle(task.id)} />
-      <button type="button" onClick={() => onOpen(task.id)} className={`min-w-40 flex-1 text-left text-[14px] font-semibold hover:text-primary ${done ? 'text-ink-muted line-through' : ''}`}>
+    <div data-arrive={task.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-2.5">
+      <input type="checkbox" aria-label={`Select ${task.title}`} className="h-4 w-4 flex-none accent-primary" checked={checked} onChange={() => onToggle(task.id)} />
+      <button type="button" onClick={() => onOpen(task.id)} className={`min-h-9 min-w-0 flex-[1_1_10rem] text-left text-[14px] font-semibold transition-colors hover:text-primary ${done ? 'text-ink-muted line-through' : ''}`}>
         {task.title}
       </button>
       <div className="flex flex-wrap items-center gap-2">
         {task.at_risk && !done && <span className="clv-chip clv-chip-bad" title={task.assignment_note}>At risk</span>}
         <StatusSelect label={`Status of ${task.title}`} value={task.status} onChange={(status) => actions.change(task, { status }, `Marked ${STATUS_LABEL[status].toLowerCase()}`)} />
         <MemberSelect label={`Assignee of ${task.title}`} value={task.assignee_id} members={members} onChange={(assignee_id) => actions.change(task, { assignee_id }, 'Reassigned')} />
-        <DateField ariaLabel={`Due date for ${task.title}`} className="clv-select" value={task.due_date} onSave={(due_date) => actions.change(task, { due_date }, 'Due date changed')} />
-        <HoursField ariaLabel={`Hours for ${task.title}`} className="clv-select w-16 text-center" value={task.estimate_hours} onSave={(estimate_hours) => actions.change(task, { estimate_hours }, 'Estimate changed')} />
+        {/* On a phone the date and hours live in the task drawer (tap the title), so each row stays one line of controls. */}
+        <span className="hidden sm:contents">
+          <DateField ariaLabel={`Due date for ${task.title}`} className="clv-select" value={task.due_date} onSave={(due_date) => actions.change(task, { due_date }, 'Due date changed')} />
+          <HoursField ariaLabel={`Hours for ${task.title}`} className="clv-select w-16 text-center" value={task.estimate_hours} onSave={(estimate_hours) => actions.change(task, { estimate_hours }, 'Estimate changed')} />
+        </span>
       </div>
     </div>
   );
@@ -174,7 +181,7 @@ function AddMilestone({ projectId }: { projectId: string }) {
   });
   return (
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (title.trim()) add.mutate(); }}>
-      <input aria-label="New milestone" className="clv-input max-w-sm bg-surface" placeholder="Add a milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <input aria-label="New milestone" className="clv-input min-w-0 max-w-sm bg-surface" placeholder="Add a milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
       <button type="submit" className="clv-btn clv-btn-secondary" disabled={add.isPending}>Add</button>
     </form>
   );

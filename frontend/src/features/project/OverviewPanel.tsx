@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CalendarCheck, CheckCircle2, Clock, Timer } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { api, errorMessage } from '../../api/client';
-import type { Overview } from '../../api/types';
+import { errorMessage } from '../../api/client';
+import { q } from '../../api/queries';
 import { fmtDate } from '../../lib/format';
 import Badge from '../../ui/Badge';
 import Ring from '../../ui/Ring';
+import { Skeleton } from '../../ui/Skeleton';
 
 const DAY = 86_400_000;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
@@ -27,17 +28,22 @@ function Stat({ label, icon, value, sub, tone }: { label: string; icon: ReactNod
 /** How the project is going. Everything here is worked out by the server from the tasks and the scheduler. */
 export default function OverviewPanel({ projectId }: { projectId: string }) {
   // Under the tasks key, so every task change refreshes it too.
-  const query = useQuery({
-    queryKey: ['tasks', projectId, 'overview'],
-    queryFn: () => api.get<Overview>(`/api/projects/${projectId}/overview`).then((r) => r.data),
-    refetchInterval: 15_000,
-  });
+  const query = useQuery(q.overview(projectId));
   if (query.isError) return <p className="text-sm text-danger-text">{errorMessage(query.error, "Couldn't load the overview.")}</p>;
   if (!query.data) {
     return (
-      <section className="clv-card">
-        <p className="text-[13px] text-ink-muted">Loading overview…</p>
-      </section>
+      <div className="flex flex-col gap-4" role="status" aria-label="Loading the overview">
+        <div className="clv-stat-grid">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="clv-stat">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-8 w-20" />
+              <Skeleton className="h-3 w-32" />
+            </div>
+          ))}
+        </div>
+        <Skeleton className="h-64 w-full rounded-[var(--radius-2xl)]" />
+      </div>
     );
   }
   const o = query.data;

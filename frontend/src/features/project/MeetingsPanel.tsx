@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, X } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { Meeting, MeetingIn, Project, SuggestOut } from '../../api/types';
+import { q } from '../../api/queries';
 import Modal from '../../ui/Modal';
+import { Skeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import { useMe } from '../auth/useMe';
 
@@ -37,12 +39,11 @@ function NewMeeting({ project, onClose }: { project: Project; onClose: () => voi
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['meetings', project.id] });
       toast('Added to your calendar. Invites are on their way.');
-      onClose();
     },
   });
-  const submit = (e: FormEvent) => {
+  const submit = (e: FormEvent, close: () => void) => {
     e.preventDefault();
-    create.mutate({ title, starts_at: new Date(start).toISOString(), minutes, attendee_ids: invited, location, description: '' });
+    create.mutate({ title, starts_at: new Date(start).toISOString(), minutes, attendee_ids: invited, location, description: '' }, { onSuccess: close });
   };
   const toggle = (id: string) => {
     setInvited((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
@@ -51,7 +52,8 @@ function NewMeeting({ project, onClose }: { project: Project; onClose: () => voi
 
   return (
     <Modal isOpen onClose={onClose} title="New meeting" size="sm">
-      <form className="space-y-4" onSubmit={submit}>
+      {(close) => (
+      <form className="space-y-4" onSubmit={(e) => submit(e, close)}>
         <div>
           <label htmlFor="meeting-title" className="clv-field-label">What's it about</label>
           <input id="meeting-title" required className="clv-input" placeholder="e.g. Venue walk-through" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -118,6 +120,7 @@ function NewMeeting({ project, onClose }: { project: Project; onClose: () => voi
           {create.isPending ? 'Sending invites' : 'Send invites'}
         </button>
       </form>
+      )}
     </Modal>
   );
 }
@@ -127,11 +130,7 @@ export default function MeetingsPanel({ project }: { project: Project }) {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const [creating, setCreating] = useState(false);
-  const meetings = useQuery({
-    queryKey: ['meetings', project.id],
-    queryFn: () => api.get<Meeting[]>(`/api/projects/${project.id}/meetings`).then((r) => r.data),
-    refetchInterval: 30_000,
-  });
+  const meetings = useQuery(q.meetings(project.id));
   const cancel = useMutation({
     mutationFn: (m: Meeting) => api.delete(`/api/meetings/${m.id}`),
     onSuccess: () => toast('Cancelled. Everyone invited has been told.'),
@@ -153,6 +152,12 @@ export default function MeetingsPanel({ project }: { project: Project }) {
       </div>
       {meetings.isError && <p className="text-sm text-danger-text">{errorMessage(meetings.error, "Couldn't load meetings.")}</p>}
       {meetings.data?.length === 0 && <p className="text-[13px] text-ink-muted">No meetings coming up.</p>}
+      {meetings.isPending && (
+        <div className="grid gap-3 md:grid-cols-2" role="status" aria-label="Loading meetings">
+          <Skeleton className="h-28 w-full rounded-[var(--radius-xl)]" />
+          <Skeleton className="h-28 w-full rounded-[var(--radius-xl)]" />
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-2">
         {meetings.data?.map((m) => (
           <article key={m.id} className="clv-event">

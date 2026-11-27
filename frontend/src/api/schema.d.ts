@@ -984,6 +984,8 @@ export interface components {
         MessageIn: {
             /** Body */
             body: string;
+            /** Id */
+            id?: string | null;
         };
         /** MessageOut */
         MessageOut: {

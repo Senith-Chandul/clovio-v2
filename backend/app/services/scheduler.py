@@ -4,8 +4,10 @@
 The functions under it load its input from the database.
 """
 
+import functools
 import heapq
 import math
+import re
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Milestone, Project, ProjectMember, Task, TaskDependency, TaskStatus, User
+from app.models import ConnectedAccount, Milestone, Project, ProjectMember, Task, TaskDependency, TaskStatus, User
 from app.services import calendars
 
 DEFAULT_HOURS = 1.0  # a task with no estimate still takes some time
@@ -120,6 +122,24 @@ def _order(jobs: list[Job]) -> list[Job]:
     return order + sorted((job for job in jobs if job.id not in placed), key=key)
 
 
+FILLER = frozenset({"a", "an", "and", "or", "of", "the", "for", "to", "in", "on", "with", "at", "by"})
+
+
+@functools.cache
+def _words(skill: str) -> frozenset[str]:
+    return frozenset(w for w in re.split(r"[^a-z0-9+#]+", skill.lower()) if w and w not in FILLER)
+
+
+def _related(need: str, has: str) -> bool:
+    """Whether a skill someone lists covers one a task needs: the same skill, or all of one's words are in the other.
+    So "design" covers "event design" and "catering" covers "catering management", but matching is by whole
+    words: "av" isn't in "travel", "pr" isn't in "procurement", and sharing "and" or only "event" isn't enough."""
+    if need == has:
+        return True
+    a, b = _words(need), _words(has)
+    return bool(a and b) and (a <= b or b <= a)
+
+
 def plan(jobs: list[Job], people: list[Person], today: date, horizon_days: int = HORIZON_DAYS) -> dict[uuid.UUID, Slot]:
     """Assign movable jobs and forecast every job's finish.
 
@@ -137,27 +157,13 @@ def plan(jobs: list[Job], people: list[Person], today: date, horizon_days: int =
     for job in _order(jobs):
         start = max((finished_on[d] for d in job.depends_on if d in finished_on), default=0)
 
-        def _skill_matches(req: str, owned: frozenset[str]) -> bool:
-            r = req.lower().strip()
-            if not r:
-                return False
-            if r in owned:
-                return True
-            r_tokens = {w for w in r.replace("&", " ").replace("/", " ").replace("-", " ").split() if len(w) >= 2}
-            for s in owned:
-                s_low = s.lower().strip()
-                if r in s_low or s_low in r:
-                    return True
-                s_tokens = {w for w in s_low.replace("&", " ").replace("/", " ").replace("-", " ").split() if len(w) >= 2}
-                if r_tokens and (r_tokens & s_tokens):
-                    return True
-            return False
-
         def matched_skills(person: Person) -> set[str]:
-            return {req for req in job.skills if _skill_matches(req, person.skills)}
+            """The person's skills that cover something this job needs."""
+            return {s for s in person.skills if any(_related(need, s) for need in job.skills)}
 
         def score(person: Person) -> float:
-            return len(matched_skills(person)) / len(job.skills) if job.skills else 1.0
+            covered = sum(any(_related(need, s) for s in person.skills) for need in job.skills)
+            return covered / len(job.skills) if job.skills else 1.0
 
         if job.movable and people:
             best = max(score(p) for p in people)
@@ -223,9 +229,17 @@ def people(db: Session, project_id: uuid.UUID) -> list[Person]:
     # shortcut: a "week" is each 7-day block from today and any day can be worked, weekends included; skip
     # weekends if the client's people only work weekdays.
     today = date.today()
+    # One query for who has a calendar, so people without one cost nothing (each lookup is a round trip to the database).
+    connected = set(
+        db.scalars(
+            select(ConnectedAccount.user_id).where(
+                ConnectedAccount.user_id.in_([u.id for u in users]), ConnectedAccount.needs_reconnect.is_(False), ConnectedAccount.refresh_token.is_not(None)
+            )
+        )
+    )
     out = []
     for u in users:
-        times = calendars.busy(db, u)  # None: no calendar connected, so every day counts as free
+        times = calendars.busy(db, u) if u.id in connected else None  # None: every day counts as free
         busy = calendars.busy_hours_by_day(times, u.timezone, today) if times else ()
         out.append(Person(u.id, u.name, frozenset(u.skills), u.weekly_hours, float(elsewhere.get(u.id) or 0), busy))
     return out

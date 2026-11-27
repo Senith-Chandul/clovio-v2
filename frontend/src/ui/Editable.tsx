@@ -11,13 +11,14 @@ interface EditableProps {
   multiline?: boolean;
   /** 'date' saves on blur too: Chrome reports a half-typed date as empty, which must not clear it. */
   type?: 'text' | 'date';
+  inputMode?: 'text' | 'decimal';
 }
 
 /**
  * Text that saves on Enter or when focus leaves, and Escape cancels. While focused it shows what you typed,
  * so a background refetch can't overwrite it mid-edit.
  */
-export function EditableText({ value, onSave, ariaLabel, className = '', placeholder, allowEmpty = false, multiline = false, type = 'text' }: EditableProps) {
+export function EditableText({ value, onSave, ariaLabel, className = '', placeholder, allowEmpty = false, multiline = false, type = 'text', inputMode }: EditableProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
 
@@ -29,7 +30,8 @@ export function EditableText({ value, onSave, ariaLabel, className = '', placeho
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && (!multiline || e.metaKey || e.ctrlKey)) e.currentTarget.blur();
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && draft !== null) {
+      e.preventDefault(); // this Escape cancels the edit; the sheet around it stays open
       cancelled.current = true;
       e.currentTarget.blur();
     }
@@ -44,7 +46,7 @@ export function EditableText({ value, onSave, ariaLabel, className = '', placeho
     onBlur: commit,
     onKeyDown,
   };
-  return multiline ? <textarea rows={3} {...shared} /> : <input type={type} {...shared} />;
+  return multiline ? <textarea rows={3} {...shared} /> : <input type={type} inputMode={inputMode} enterKeyHint="done" {...shared} />;
 }
 
 /** A due date: saved when you leave the field or press Enter; emptying it clears the date. */
@@ -59,10 +61,11 @@ export function HoursField({ value, onSave, ariaLabel, className = '' }: { value
       ariaLabel={ariaLabel}
       className={className}
       placeholder="h"
+      inputMode="decimal"
       allowEmpty
       value={value == null ? '' : String(value)}
       onSave={(text) => {
-        const hours = Number(text);
+        const hours = Number(text.replace(',', '.'));
         if (text === '') onSave(null);
         else if (Number.isFinite(hours) && hours > 0) onSave(hours);
       }}

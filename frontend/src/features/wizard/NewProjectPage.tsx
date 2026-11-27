@@ -6,6 +6,7 @@ import { api, errorMessage } from '../../api/client';
 import type { BriefOut, MemberIn, Project, QuestionsOut, Role } from '../../api/types';
 import AppShell from '../../layout/AppShell';
 import { ROLE_LABEL, splitSkills } from '../../lib/format';
+import { newId } from '../../lib/id';
 import { useMe } from '../auth/useMe';
 import { keys } from '../projects/queries';
 
@@ -18,7 +19,7 @@ interface PersonRow {
   role: Role;
 }
 
-const blankPerson = (): PersonRow => ({ key: crypto.randomUUID(), email: '', name: '', skills: '', hours: '', role: 'member' });
+const blankPerson = (): PersonRow => ({ key: newId(), email: '', name: '', skills: '', hours: '', role: 'member' });
 
 /** Step 1 (describe) and step 2 (the AI's questions). Planning itself happens on /projects/:id/plan. */
 export default function NewProjectPage() {

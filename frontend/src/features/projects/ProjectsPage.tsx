@@ -1,4 +1,6 @@
 import { Link } from 'react-router';
+import { usePrefetch } from '../../lib/prefetch';
+import { Skeleton } from '../../ui/Skeleton';
 import { FolderKanban, Plus } from 'lucide-react';
 import { errorMessage } from '../../api/client';
 import type { ProjectSummary } from '../../api/types';
@@ -22,10 +24,16 @@ const newProject = (
 
 export default function ProjectsPage() {
   const projects = useProjects();
+  const prefetch = usePrefetch();
 
   return (
     <AppShell title="Projects" subtitle="Everything you're working on" actions={newProject}>
       {projects.isError && <p className="text-sm text-danger-text">{errorMessage(projects.error, "Couldn't load your projects.")}</p>}
+      {projects.isPending && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading your projects">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-[var(--radius-2xl)]" />)}
+        </div>
+      )}
       {projects.data?.length === 0 && (
         <section className="clv-card items-center py-16 text-center">
           <span className="clv-stat-icon">
@@ -42,7 +50,7 @@ export default function ProjectsPage() {
             const [label, chip] = STATUS_CHIP[p.status];
             const percent = p.tasks_total ? (p.tasks_done / p.tasks_total) * 100 : 0;
             return (
-              <Link key={p.id} to={`/projects/${p.id}`} className="clv-card transition-shadow hover:shadow-float">
+              <Link key={p.id} to={`/projects/${p.id}`} className="clv-card hover:shadow-float" {...prefetch(`/projects/${p.id}`)}>
                 <div className="clv-card-head">
                   <div className="min-w-0">
                     <h2 className="clv-card-title truncate">{p.name || 'Untitled project'}</h2>

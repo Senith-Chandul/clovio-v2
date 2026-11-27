@@ -123,3 +123,24 @@ def test_slots_say_when_work_starts():
     slots = plan([first, second], [Person(uuid.uuid4(), "A", frozenset(), 40)], today)
     assert (slots[first.id].start, slots[first.id].finish) == (today, today + timedelta(days=1))  # 8 h, then 4 h
     assert slots[second.id].start == today + timedelta(days=1)  # waits for the first; the 4 h left that day
+
+
+def test_skills_match_by_whole_words():
+    def winner(need, decoy, right):
+        """The decoy sorts first by name, so it wins any tie: it only loses if its skill truly doesn't match."""
+        job = Job(uuid.uuid4(), 2.0, None, frozenset([need]), frozenset(), None, True)
+        people = [Person(uuid.uuid4(), "A decoy", frozenset(decoy), 10), Person(uuid.uuid4(), "Z right", frozenset(right), 10)]
+        slot = plan([job], people, date(2026, 11, 30))[job.id]
+        return next(p.name for p in people if p.id == slot.assignee), slot.note.split(" · ")[0]
+
+    assert winner("av", ["travel booking"], ["sound", "av"]) == ("Z right", "Has av")  # not a letter match
+    assert winner("pr", ["procurement"], ["pr"])[0] == "Z right"
+    assert winner("sales and marketing", ["research and development"], ["marketing"]) == ("Z right", "Has marketing")
+    assert winner("event design", ["event security"], ["design"]) == ("Z right", "Has design")  # "event" alone isn't enough
+    assert winner("catering", ["cooking"], ["catering management"])[0] == "Z right"
+
+
+def test_a_false_match_is_a_skill_gap():
+    job = Job(uuid.uuid4(), 2.0, None, frozenset(["av"]), frozenset(), None, True)
+    slot = plan([job], [Person(uuid.uuid4(), "Travel agent", frozenset(["travel booking"]), 10)], date(2026, 11, 30))[job.id]
+    assert slot.note.startswith("No one lists av")

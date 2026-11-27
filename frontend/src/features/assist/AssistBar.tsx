@@ -71,7 +71,8 @@ export default function AssistBar({ projectId, placeholder = 'Tell Clovio what c
         <input
           aria-label="What changed"
           className="clv-input min-w-0 flex-1"
-          placeholder={recorder.recording ? 'Listening… tap stop when you’re done' : placeholder}
+          placeholder={recorder.recording ? 'Listening… tap stop when you’re done' : send.isPending ? 'Working on it…' : placeholder}
+          enterKeyHint="send"
           value={text}
           disabled={recorder.recording}
           onChange={(e) => setText(e.target.value)}
@@ -82,7 +83,7 @@ export default function AssistBar({ projectId, placeholder = 'Tell Clovio what c
             onClick={toggleMic}
             disabled={send.isPending}
             aria-label={recorder.recording ? 'Stop recording' : 'Speak instead'}
-            className={`clv-icon-btn shrink-0 ${recorder.recording ? 'bg-danger-soft text-danger-text' : 'bg-ground'}`}
+            className={`clv-icon-btn shrink-0 ${recorder.recording ? 'clv-listening bg-danger-soft text-danger-text' : 'bg-ground'}`}
           >
             {recorder.recording ? <Square aria-hidden="true" /> : <Mic aria-hidden="true" />}
           </button>
@@ -93,13 +94,13 @@ export default function AssistBar({ projectId, placeholder = 'Tell Clovio what c
       </form>
 
       {result && (
-        <div className="flex flex-col gap-2 border-t border-line pt-3 text-[13px]" aria-live="polite">
+        <div className="flex flex-col gap-2 border-t border-line pt-3 text-[13px] animate-[clv-pop-in_280ms_cubic-bezier(0.22,1,0.36,1)_backwards]" aria-live="polite">
           <div className="flex items-start gap-2">
             <p className="flex-1">
               <span className="text-ink-muted">You said “{result.transcript}”. </span>
               {result.reply}
             </p>
-            <button type="button" aria-label="Dismiss" className="rounded-full p-1 text-ink-subtle hover:text-ink" onClick={() => setResult(null)}>
+            <button type="button" aria-label="Dismiss" className="-m-1.5 flex h-8 w-8 flex-none items-center justify-center rounded-full text-ink-subtle hover:text-ink" onClick={() => setResult(null)}>
               <X size={14} aria-hidden="true" />
             </button>
           </div>
