@@ -5,8 +5,10 @@ services:
     name: clovio-api
     runtime: python
     region: singapore  # next to the Supabase database; every request makes several queries
-    # The free plan sleeps after 15 idle minutes and then takes about a minute to wake. Use a paid plan for the pilot.
-    plan: starter
+    # Free: sleeps after 15 idle minutes and takes about a minute to wake, so an uptime monitor pings /api/health
+    # every 10 minutes to keep it awake (one service running all month fits the free 750 hours). Starter (about $7 a
+    # month) is the upgrade: always on, and more memory and CPU.
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     # One process: access tokens and calendar busy times are cached in memory (see services/oauth.py, calendars.py).
