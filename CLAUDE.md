@@ -27,7 +27,7 @@ Questions still to put to the client. They decide what gets built first:
 - **API types are generated, never hand-written:** `npm run gen:api` (with the backend running) writes `frontend/src/api/schema.d.ts` from FastAPI's OpenAPI schema; `src/api/types.ts` names the ones in use.
 - **AI:** Groq (`openai/gpt-oss-120b`), with DeepSeek as an optional first-choice provider. Groq Whisper for voice commands (its model name from env too).
 - **Sign-in and calendars:** plain httpx for OAuth, Google Calendar and Microsoft Graph (no vendor SDKs, no Authlib), PyJWT to check ID tokens, and `cryptography` (Fernet) to encrypt stored refresh tokens. Briefs: pypdf for PDF, and the standard library for DOCX.
-- **Hosting plan (free):** backend on Render's free plan kept awake by an uptime monitor, frontend on Cloudflare Pages, database on Supabase. OAuth redirect URIs must be HTTPS (localhost is the only exception), so deploy early.
+- **Hosting plan (free, no card):** backend and frontend as two Vercel Hobby projects (the backend as Python functions in Singapore), database on Supabase. OAuth redirect URIs must be HTTPS (localhost is the only exception), so deploy early.
 - **Dev machine:** Windows, Git Bash and PowerShell. The Python venv lives in `backend/venv`. Application control blocks new compiled builds there: see gotchas 11 and 12.
 
 ## Data model
@@ -205,11 +205,24 @@ The rules:
 - **Schema change:** edit `app/models.py`, run `venv/Scripts/python.exe -m alembic revision --autogenerate -m "..."`, read the generated file, then `upgrade head`.
 - **Deploy:**
   - **Database:** Supabase, region Singapore, Data API off. It's migrated: 14 tables, with RLS on, which doesn't affect the backend because it connects as the tables' owner.
-  - **Hosting must be free** (decided Fri 4 Dec 2026). Azure for Students didn't work out, and the GitHub Student Pack no longer lists a DigitalOcean credit.
-  - **Backend:** Render, from `render.yaml` (Blueprint, Singapore, free plan). It runs `alembic upgrade head` on every start, as one process. The free plan sleeps after 15 idle minutes and takes about a minute to wake, so a free uptime monitor (UptimeRobot) pings `{API_URL}/api/health` every 10 minutes. One service running all month fits the free 750 instance hours. It has 512 MB of memory and a small share of a CPU; the AI work runs at Groq, so that's enough for a pilot. Starter is the paid upgrade.
-  - **Don't host the backend on serverless platforms** (Vercel or Netlify functions, Cloudflare Workers, Cloud Run scaled to zero). AI calls run for up to 120 s, and sign-in tokens and calendar busy times are cached in the process's memory.
-  - **Frontend:** Cloudflare Pages (free, and commercial use is allowed): root directory `frontend`, build command `npm run build`, output `dist`, env `VITE_API_URL` set to the Render URL. Pages serves `index.html` for unknown paths on its own. `frontend/vercel.json` does the same if Vercel is used instead.
-  - **After the first deploy:** set `API_URL`, `FRONTEND_URL` and `ALLOWED_ORIGINS` on Render. Add `{API_URL}/api/auth/google/callback` (and the Microsoft one) as redirect URIs at the providers.
+  - **Hosting must be free, with no credit card** (decided 4–7 Dec 2026):
+    - Azure for Students didn't work out.
+    - The GitHub Student Pack no longer lists a DigitalOcean credit.
+    - Render's free plan asks for a card.
+    - Hugging Face Docker Spaces need a paid plan.
+    - Koyeb's free instance is only in Frankfurt or Washington and sleeps after an hour.
+  - **Backend: Vercel Hobby, as Python functions.** A Vercel project with root directory `backend`.
+    - Vercel finds `app = FastAPI()` in `app/main.py` by itself.
+    - `backend/.python-version` picks Python 3.14, and `backend/vercel.json` pins the functions to Singapore (`sin1`), next to Supabase.
+    - Hobby functions run for up to 300 s, so the 120 s AI calls fit.
+    - Requests can carry at most 4.5 MB, which limits attached briefs and voice clips.
+  - **What serverless changes:**
+    - There's no start command, so migrations don't run on deploy. After a schema change, run `alembic upgrade head` from the laptop with `DATABASE_URL` set to Supabase. Run it before deploying code that needs the new schema.
+    - Each running copy of the function has its own memory, so the calendar access-token and busy-time caches fill per copy. That's slower (an extra Google call now and then), not wrong.
+    - The database uses NullPool, so connections aren't held between requests.
+    - A cold start takes a second or two. Nothing needs keeping awake.
+  - **Frontend:** a second Vercel project with root directory `frontend` (`frontend/vercel.json` sends every path to the app), and env `VITE_API_URL` set to the backend's URL. Cloudflare Pages works too (build `npm run build`, output `dist`), and its free plan allows commercial use. Vercel's Hobby terms weren't checked for that.
+  - **After the first deploy:** on the backend project, set `API_URL`, `FRONTEND_URL` and `ALLOWED_ORIGINS`, and redeploy. Add `{API_URL}/api/auth/google/callback` (and the Microsoft one) as redirect URIs at the providers.
   - **Local development stays on SQLite** (`DATABASE_URL` is commented out in `.env`). From Sri Lanka each Supabase query takes about 90 ms and a new connection about 1.4 s, so pages took seconds there.
 - **Layout:** `backend/app/` has `main.py`, `models.py`, `core/` (config, db, security), `api/` (one router per area) and, from the wizard on, `services/`. `frontend/src/` has `api/` (client and generated types), `features/<area>/` (pages and hooks), `ui/` and `brand/` (design-system components) and `layout/` (the app shell).
 
