@@ -5,7 +5,7 @@ import enum
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Enum, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import Enum, ForeignKey, Index, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -76,6 +76,13 @@ class User(Base):
     weekly_hours: Mapped[float] = mapped_column(default=10)  # time they can give, across all projects
     timezone: Mapped[str] = mapped_column(default="UTC")
     skills: Mapped[list[str]] = mapped_column(default=list)  # free text, lowercased
+    # When they work, in their own time zone: the scheduler plans only these days, and busy time and meeting
+    # suggestions use these hours. Weekdays 0 (Monday) to 6; times in minutes after midnight.
+    work_days: Mapped[list[int]] = mapped_column(default=lambda: [0, 1, 2, 3, 4], server_default="[0, 1, 2, 3, 4]")
+    work_start: Mapped[int] = mapped_column(default=540, server_default="540")
+    work_end: Mapped[int] = mapped_column(default=1020, server_default="1020")
+    notify_off: Mapped[list[str]] = mapped_column(default=list, server_default="[]")  # notification kinds they turned off
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")  # raised to sign out every device
     # An invite creates the user, so work can be assigned before they sign in. None: not signed in yet.
     last_login_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -116,6 +123,7 @@ class ProjectMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
     role: Mapped[Role] = mapped_column(str_enum(Role), default=Role.member)
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
+    muted: Mapped[bool] = mapped_column(default=False, server_default=false())  # no notifications from this project for them
 
 
 class Milestone(Base):

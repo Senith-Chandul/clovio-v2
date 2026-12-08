@@ -46,7 +46,7 @@ def overview(db: Session, project: Project, today: date | None = None) -> Overvi
     days_left = (project.deadline - today).days + 1 if project.deadline else None
     people = []
     for person in scheduler.people(db, project.id):
-        free = round(scheduler.free_hours(person, days_left), 1) if days_left is not None else None
+        free = round(scheduler.free_hours(person, days_left, today), 1) if days_left is not None else None
         mine = round(open_hours[person.id], 1)
         people.append(PersonLoad(user_id=person.id, name=person.name, open_hours=mine, free_hours=free,
                                  bottleneck=free is not None and mine > free, overdue=overdue_by[person.id]))

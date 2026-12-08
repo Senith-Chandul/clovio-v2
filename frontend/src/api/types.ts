@@ -3,7 +3,7 @@ import type { components } from './schema';
 
 type Schemas = components['schemas'];
 
-export type User = Schemas['UserOut'];
+export type User = Schemas['MeOut']; // the signed-in user, with the settings only they see
 export type MeIn = Schemas['MeIn'];
 export type Token = Schemas['Token'];
 export type AuthOptions = Schemas['AuthOptions'];
@@ -30,6 +30,8 @@ export type TaskEvent = Schemas['EventOut'];
 export type MyTask = Schemas['MyTaskOut'];
 export type AssistOut = Schemas['AssistOut'];
 export type Applied = Schemas['Applied'];
+export type Proposal = Schemas['Proposal'];
+export type UndoStep = Schemas['UndoStep'];
 
 export type ScheduleOut = Schemas['ScheduleOut'];
 export type QuestionsOut = Schemas['QuestionsOut'];
@@ -40,6 +42,9 @@ export type Notification = Schemas['NotificationOut'];
 export type Overview = Schemas['OverviewOut'];
 export type Calendars = Schemas['CalendarsOut'];
 export type Meeting = Schemas['MeetingOut'];
+export type Dashboard = Schemas['DashboardOut'];
+export type ProjectHealth = Schemas['ProjectHealth'];
+export type UpcomingMeeting = Schemas['UpcomingMeeting'];
 export type MeetingIn = Schemas['MeetingIn'];
 export type SuggestOut = Schemas['SuggestOut'];
 export type Provider = Schemas['CalendarOut']['provider'];

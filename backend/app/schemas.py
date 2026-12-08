@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
@@ -37,6 +37,20 @@ def _known_zone(name: str) -> str:
 
 TimeZone = Annotated[str, StringConstraints(max_length=64), AfterValidator(_known_zone)]
 
+# The notifications a person can turn off, by the `kind` they're stored with.
+NOTIFY_KINDS = ("assigned", "blocked", "started", "meeting")
+NotifyKind = Literal["assigned", "blocked", "started", "meeting"]
+
+
+def _work_days(days: list[int]) -> list[int]:
+    if not days:
+        raise ValueError("Pick at least one working day.")
+    return sorted(set(days))
+
+
+WorkDays = Annotated[list[Annotated[int, Field(ge=0, le=6)]], Field(max_length=7), AfterValidator(_work_days)]
+DayMinute = Annotated[int, Field(ge=0, le=24 * 60, multiple_of=15)]
+
 
 class Orm(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -51,11 +65,23 @@ class UserOut(Orm):
     skills: list[str]
 
 
+class MeOut(UserOut):
+    """Your own account, with the settings only you see."""
+    work_days: list[int]
+    work_start: int
+    work_end: int
+    notify_off: list[str]
+
+
 class MeIn(BaseModel):
     name: Name | None = None
     weekly_hours: WeeklyHours | None = None
     skills: Skills | None = None
     timezone: TimeZone | None = None  # set from the browser, so working hours and meeting times are local
+    work_days: WorkDays | None = None
+    work_start: DayMinute | None = None
+    work_end: DayMinute | None = None
+    notify_off: list[NotifyKind] | None = None
 
 
 class MemberIn(BaseModel):
@@ -119,6 +145,11 @@ class ProjectPatch(BaseModel):
     status: ProjectStatus | None = None
 
 
+class MyMembershipPatch(BaseModel):
+    """What any member can change about their own place in a project."""
+    muted: bool
+
+
 class ProjectSummary(BaseModel):
     id: uuid.UUID
     name: str
@@ -127,6 +158,12 @@ class ProjectSummary(BaseModel):
     role: Role
     tasks_total: int
     tasks_done: int
+    # For the projects page: who's in it (first few names), open work past its date, and what's due next.
+    members: list[str] = []
+    member_count: int = 0
+    overdue: int = 0
+    next_milestone: str | None = None
+    next_milestone_due: date | None = None
 
 
 class ProjectOut(BaseModel):
@@ -137,6 +174,7 @@ class ProjectOut(BaseModel):
     deadline: date | None
     created_at: datetime
     role: Role  # the signed-in user's role here
+    muted: bool = False  # the signed-in user turned off this project's notifications
     members: list[MemberOut]
     milestones: list[MilestoneOut]
 
@@ -290,6 +328,36 @@ class MeetingOut(Orm):
     provider: Provider | None
 
 
+class UpcomingMeeting(MeetingOut):
+    project_id: uuid.UUID
+    project_name: str
+
+
+class ProjectHealth(BaseModel):
+    """How one started or draft project stands today, for the home dashboard (from the same numbers as its Overview)."""
+    id: uuid.UUID
+    name: str
+    status: ProjectStatus
+    role: Role
+    deadline: date | None
+    progress: float  # share of the estimated hours that are done
+    tasks_total: int
+    tasks_done: int
+    predicted_finish: date | None
+    at_risk: int
+    overdue: int
+    blocked: int
+    unassigned: int
+    late_milestones: int
+    next_milestone: MilestoneProgress | None  # the first one with work left
+    my_open: int  # open tasks in it that are yours
+
+
+class DashboardOut(BaseModel):
+    projects: list[ProjectHealth]
+    meetings: list[UpcomingMeeting]  # yours, in the next 7 days
+
+
 class SuggestIn(BaseModel):
     attendee_ids: Annotated[list[uuid.UUID], Field(max_length=100)]
     minutes: Annotated[int, Field(ge=15, le=480)]
@@ -357,12 +425,27 @@ class NotificationsOut(BaseModel):
     items: list[NotificationOut]
 
 
+class UndoStep(BaseModel):
+    """One ordinary API call that puts something back. The app sends it with the person's own sign-in, so undoing
+    can never do more than they could do by hand."""
+    method: Literal["PATCH", "POST", "DELETE"]
+    path: str
+    body: dict[str, Any] | None = None
+
+
 class Applied(BaseModel):
-    task_id: uuid.UUID
-    project_id: uuid.UUID
-    title: str
+    title: str  # what changed: a task, a milestone, a person, or the project
     summary: str  # e.g. "marked done, note added"
-    previous: TaskPatch  # the changed fields' old values, so the app can offer Undo
+    task_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    undo: list[UndoStep] = []  # empty when it can't be undone this way
+
+
+class Proposal(BaseModel):
+    """A bigger change, held until the person says yes: completing a milestone, rebalancing, removing someone."""
+    question: str  # "Mark the 5 open tasks in Venue booked done?"
+    details: list[str] = []
+    token: str  # send back as `confirm` to apply it (valid for 10 minutes)
 
 
 class Choice(BaseModel):
@@ -377,6 +460,7 @@ class AssistOut(BaseModel):
     answered: bool  # the reply is the AI's answer to a question, not a summary of changes
     applied: list[Applied]
     choices: list[Choice]  # when it couldn't tell which task: send the command again with one of these as task_id
+    proposal: Proposal | None = None  # waiting for a yes
 
 
 class MyTaskOut(TaskOut):

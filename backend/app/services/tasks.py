@@ -13,6 +13,7 @@ from app.models import (
     TaskEvent, TaskStatus, User, utcnow,
 )
 from app.schemas import TaskIn
+from app.services import notify
 
 # Fields a change may not set to null.
 NOT_NULL = {"title", "description", "status", "required_skills", "position", "depends_on"}
@@ -48,7 +49,8 @@ def _notify(db: Session, task: Task, actor_id: uuid.UUID | None, kind: str, sour
             ProjectMember.project_id == project.id, ProjectMember.role.in_([Role.owner, Role.manager]))))
         text = f"{who} marked “{task.title}” blocked in {project.name}."
     for user_id in recipients:
-        if user_id != actor_id:  # nobody is told about their own change
+        # Nobody is told about their own change, or about what they turned off.
+        if user_id != actor_id and notify.wants(db, user_id, project.id, kind):
             db.add(Notification(user_id=user_id, project_id=project.id, task_id=task.id, kind=kind, text=text))
 
 

@@ -4,10 +4,54 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 export const EXIT_MS = 260;
 export const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
+// The device's setting, or Clovio's own (Settings, lib/appearance.ts).
 export const reducedMotion = () =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  typeof window !== 'undefined' &&
+  (document.documentElement.dataset.motion === 'reduce' ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
 
 const exitMs = (ms: number) => (reducedMotion() ? 0 : ms);
+
+type TransitionDoc = Document & { startViewTransition?: (update: () => void | Promise<void>) => { finished: Promise<void> } };
+
+/**
+ * Change the page inside the browser's view transition: it captures the old look, applies `update`, then animates
+ * old and new together, so there's never a blank frame. `kind` goes on <html data-nav>, where index.css picks the
+ * motion (a view sliding left or right, a page rising in). Instant where unsupported or with Reduce Motion.
+ */
+export function viewTransition(update: () => void | Promise<void>, kind: string) {
+  const doc = document as TransitionDoc;
+  if (!doc.startViewTransition || reducedMotion()) {
+    void update();
+    return;
+  }
+  const root = document.documentElement;
+  root.dataset.nav = kind;
+  doc.startViewTransition(update).finished.finally(() => {
+    if (root.dataset.nav === kind) delete root.dataset.nav;
+  });
+}
+
+// The router renders a new page in a React transition, so it can't be flushed: the page tells us when it's in.
+let settle: (() => void) | null = null;
+/** Called by each page (AppShell) once it has rendered. */
+export const pageRendered = () => {
+  settle?.();
+  settle = null;
+};
+
+/** Go to another page with a short rise-in; the old page stays on screen until the new one has rendered. */
+export function navigateSmoothly(go: () => void) {
+  viewTransition(
+    () =>
+      new Promise<void>((resolve) => {
+        settle = resolve;
+        go();
+        window.setTimeout(resolve, 600); // never hold the screen longer than this
+      }),
+    'page',
+  );
+}
 
 /** Keeps something mounted while it plays its exit animation after `open` turns false. */
 export function usePresence(open: boolean, ms = EXIT_MS) {

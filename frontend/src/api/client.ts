@@ -32,7 +32,8 @@ const store = {
 
 export const getToken = () => store.get(TOKEN_KEY);
 
-export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// Unset in development: /api on the dev server, which passes it to the API (vite.config.ts).
+export const API_URL = import.meta.env.VITE_API_URL || '';
 
 /** Store the session and reload, so no earlier user's data stays in memory. */
 export const signIn = (token: string, next = '/') => {

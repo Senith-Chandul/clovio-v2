@@ -48,7 +48,7 @@ class Base(DeclarativeBase):
         "pk": "pk_%(table_name)s",
     })
     # Times are always stored with their time zone; lists and dicts as JSON (portable to SQLite for tests).
-    type_annotation_map = {datetime: UTCDateTime, list[str]: JSON, dict: JSON}
+    type_annotation_map = {datetime: UTCDateTime, list[str]: JSON, list[int]: JSON, dict: JSON}
 
 
 def get_db():

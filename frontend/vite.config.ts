@@ -17,10 +17,17 @@ const readJsWithNode: EsbuildPlugin = {
   },
 }
 
+// In development the browser calls /api on this server, which passes it to the API over IPv4. Calling
+// http://localhost:8000 directly made Windows try IPv6 (::1) first, where uvicorn doesn't listen, and every new
+// connection waited 0.2 to 2 s for the refusal: pages stalled at random. Same origin also skips CORS preflights.
+const api = { '/api': { target: 'http://127.0.0.1:8000' } }
+
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
   ],
+  server: { proxy: api },
+  preview: { proxy: api },
   optimizeDeps: { esbuildOptions: { plugins: [readJsWithNode] } },
 })

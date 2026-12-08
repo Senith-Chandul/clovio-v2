@@ -10,10 +10,10 @@ from app.core.db import get_db
 from app.core.security import get_current_user
 from app.models import EventSource, Milestone, Project, ProjectMember, ProjectStatus, Task, TaskEvent, TaskStatus, User
 from app.schemas import (
-    BulkIn, CountOut, EventOut, MilestoneIn, MilestoneOut, MilestonePatch, Move, MyTaskOut, NoteIn, OverviewOut,
+    BulkIn, CountOut, EventOut, MilestoneIn, MilestoneOut, MilestonePatch, MyTaskOut, NoteIn, OverviewOut,
     ScheduleIn, ScheduleOut, TaskIn, TaskOut, TaskPatch,
 )
-from app.services import metrics, scheduler
+from app.services import metrics, rebalance, scheduler
 from app.services.tasks import add_note, create_task, delete_task, update_task
 
 router = APIRouter(prefix="/api", tags=["tasks"])
@@ -142,27 +142,10 @@ def note_task(body: NoteIn, access: tuple[Task, ProjectMember] = Depends(_task_a
 @router.post("/projects/{project_id}/schedule", response_model=ScheduleOut)
 def schedule(body: ScheduleIn, member: ProjectMember = Depends(project_manager), db: Session = Depends(get_db)):
     """Rebalance: reassign unstarted tasks nobody assigned by hand. Preview unless `apply` is set."""
-    project = db.get(Project, member.project_id)
-    tasks = db.scalars(select(Task).where(Task.project_id == project.id)).all()
-    movable = scheduler.movable_ids(tasks)
-    slots = scheduler.run(db, project, tasks, scheduler.dependencies(db, project.id), movable)
-    moves = [
-        Move(task_id=t.id, title=t.title, from_assignee_id=t.assignee_id, to_assignee_id=slots[t.id].assignee,
-             note=slots[t.id].note, finish=slots[t.id].finish, at_risk=slots[t.id].at_risk)
-        for t in tasks if t.id in movable and slots[t.id].assignee != t.assignee_id
-    ]
+    result = rebalance.rebalance(db, db.get(Project, member.project_id), member.user_id, body.apply)
     if body.apply:
-        for t in tasks:
-            if t.id in movable:
-                update_task(db, t, member.user_id, {"assignee_id": slots[t.id].assignee, "assignment_note": slots[t.id].note}, EventSource.ai)
         db.commit()
-    finishes = [s.finish for s in slots.values() if s.assignee and s.finish]
-    return ScheduleOut(
-        moves=moves,
-        predicted_finish=max(finishes) if finishes else None,
-        at_risk=sum(1 for s in slots.values() if s.assignee and s.at_risk),
-        applied=body.apply,
-    )
+    return ScheduleOut(moves=result.moves, predicted_finish=result.predicted_finish, at_risk=result.at_risk, applied=body.apply)
 
 
 @router.post("/projects/{project_id}/milestones", response_model=MilestoneOut, status_code=status.HTTP_201_CREATED)

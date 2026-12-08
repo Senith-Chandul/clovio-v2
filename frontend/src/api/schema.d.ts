@@ -93,6 +93,26 @@ export interface paths {
         patch: operations["update_me_api_me_patch"];
         trace?: never;
     };
+    "/api/me/sign-out-everywhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign Out Everywhere
+         * @description Every token made so far stops working, this one included.
+         */
+        post: operations["sign_out_everywhere_api_me_sign_out_everywhere_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -163,6 +183,40 @@ export interface paths {
         head?: never;
         /** Update Member */
         patch: operations["update_member_api_projects__project_id__members__user_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update My Membership */
+        patch: operations["update_my_membership_api_projects__project_id__me_patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave Project */
+        post: operations["leave_project_api_projects__project_id__leave_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{project_id}/tasks": {
@@ -427,7 +481,11 @@ export interface paths {
         /**
          * Assist Command
          * @description Say or type what changed. Without `project_id` it works across all your projects; `task_id` is the task
-         *     on screen. The audio is transcribed and dropped, never stored.
+         *     on screen; `history` is the conversation so far (JSON: [{"role": "you" | "clovio", "text": ...}]).
+         *
+         *     A bigger change comes back as a `proposal`. Send its token as `confirm` to make it, or keep talking with it as
+         *     `pending`: a "yes" makes it, a "no" drops it, and anything else is a new command. The audio is transcribed and
+         *     dropped, never stored.
          */
         post: operations["assist_command_api_assist_post"];
         delete?: never;
@@ -641,6 +699,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live Events
+         * @description Server-sent events for the signed-in person: `{"t": "project" | "chat", "id": …}` or `{"t": "notifications"}`,
+         *     each meaning "reload this". 404 when live updates are off, so the web app keeps polling.
+         */
+        get: operations["live_events_api_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard
+         * @description Drafts and started projects get their full forecast (one scheduler run each, as their Overview does); finished
+         *     and archived ones are only on the projects list.
+         */
+        get: operations["dashboard_api_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -654,21 +754,19 @@ export interface components {
         };
         /** Applied */
         Applied: {
-            /**
-             * Task Id
-             * Format: uuid
-             */
-            task_id: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
             /** Title */
             title: string;
             /** Summary */
             summary: string;
-            previous: components["schemas"]["TaskPatch"];
+            /** Task Id */
+            task_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /**
+             * Undo
+             * @default []
+             */
+            undo: components["schemas"]["UndoStep"][];
         };
         /** AssistOut */
         AssistOut: {
@@ -682,6 +780,7 @@ export interface components {
             applied: components["schemas"]["Applied"][];
             /** Choices */
             choices: components["schemas"]["Choice"][];
+            proposal?: components["schemas"]["Proposal"] | null;
         };
         /** AuthOptions */
         AuthOptions: {
@@ -702,6 +801,12 @@ export interface components {
             project_id?: string | null;
             /** Task Id */
             task_id?: string | null;
+            /** History */
+            history?: string | null;
+            /** Confirm */
+            confirm?: string | null;
+            /** Pending */
+            pending?: string | null;
         };
         /** Body_extract_brief_api_briefs_extract_post */
         Body_extract_brief_api_briefs_extract_post: {
@@ -815,6 +920,13 @@ export interface components {
             /** Count */
             count: number;
         };
+        /** DashboardOut */
+        DashboardOut: {
+            /** Projects */
+            projects: components["schemas"]["ProjectHealth"][];
+            /** Meetings */
+            meetings: components["schemas"]["UpcomingMeeting"][];
+        };
         /** DirectIn */
         DirectIn: {
             /**
@@ -881,6 +993,43 @@ export interface components {
             skills?: string[] | null;
             /** Timezone */
             timezone?: string | null;
+            /** Work Days */
+            work_days?: number[] | null;
+            /** Work Start */
+            work_start?: number | null;
+            /** Work End */
+            work_end?: number | null;
+            /** Notify Off */
+            notify_off?: ("assigned" | "blocked" | "started" | "meeting")[] | null;
+        };
+        /**
+         * MeOut
+         * @description Your own account, with the settings only you see.
+         */
+        MeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /** Weekly Hours */
+            weekly_hours: number;
+            /** Timezone */
+            timezone: string;
+            /** Skills */
+            skills: string[];
+            /** Work Days */
+            work_days: number[];
+            /** Work Start */
+            work_start: number;
+            /** Work End */
+            work_end: number;
+            /** Notify Off */
+            notify_off: string[];
         };
         /** MeetingIn */
         MeetingIn: {
@@ -1085,6 +1234,14 @@ export interface components {
             /** At Risk */
             at_risk: boolean;
         };
+        /**
+         * MyMembershipPatch
+         * @description What any member can change about their own place in a project.
+         */
+        MyMembershipPatch: {
+            /** Muted */
+            muted: boolean;
+        };
         /** MyTaskOut */
         MyTaskOut: {
             /**
@@ -1240,6 +1397,44 @@ export interface components {
             /** Overdue */
             overdue: number;
         };
+        /**
+         * ProjectHealth
+         * @description How one started or draft project stands today, for the home dashboard (from the same numbers as its Overview).
+         */
+        ProjectHealth: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            status: components["schemas"]["ProjectStatus"];
+            role: components["schemas"]["Role"];
+            /** Deadline */
+            deadline: string | null;
+            /** Progress */
+            progress: number;
+            /** Tasks Total */
+            tasks_total: number;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Predicted Finish */
+            predicted_finish: string | null;
+            /** At Risk */
+            at_risk: number;
+            /** Overdue */
+            overdue: number;
+            /** Blocked */
+            blocked: number;
+            /** Unassigned */
+            unassigned: number;
+            /** Late Milestones */
+            late_milestones: number;
+            next_milestone: components["schemas"]["MilestoneProgress"] | null;
+            /** My Open */
+            my_open: number;
+        };
         /** ProjectIn */
         ProjectIn: {
             /**
@@ -1277,6 +1472,11 @@ export interface components {
              */
             created_at: string;
             role: components["schemas"]["Role"];
+            /**
+             * Muted
+             * @default false
+             */
+            muted: boolean;
             /** Members */
             members: components["schemas"]["MemberOut"][];
             /** Milestones */
@@ -1314,6 +1514,40 @@ export interface components {
             tasks_total: number;
             /** Tasks Done */
             tasks_done: number;
+            /**
+             * Members
+             * @default []
+             */
+            members: string[];
+            /**
+             * Member Count
+             * @default 0
+             */
+            member_count: number;
+            /**
+             * Overdue
+             * @default 0
+             */
+            overdue: number;
+            /** Next Milestone */
+            next_milestone?: string | null;
+            /** Next Milestone Due */
+            next_milestone_due?: string | null;
+        };
+        /**
+         * Proposal
+         * @description A bigger change, held until the person says yes: completing a milestone, rebalancing, removing someone.
+         */
+        Proposal: {
+            /** Question */
+            question: string;
+            /**
+             * Details
+             * @default []
+             */
+            details: string[];
+            /** Token */
+            token: string;
         };
         /**
          * Provider
@@ -1506,23 +1740,59 @@ export interface components {
              */
             token_type: string;
         };
-        /** UserOut */
-        UserOut: {
+        /**
+         * UndoStep
+         * @description One ordinary API call that puts something back. The app sends it with the person's own sign-in, so undoing
+         *     can never do more than they could do by hand.
+         */
+        UndoStep: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "PATCH" | "POST" | "DELETE";
+            /** Path */
+            path: string;
+            /** Body */
+            body?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** UpcomingMeeting */
+        UpcomingMeeting: {
             /**
              * Id
              * Format: uuid
              */
             id: string;
-            /** Email */
-            email: string;
-            /** Name */
-            name: string;
-            /** Weekly Hours */
-            weekly_hours: number;
-            /** Timezone */
-            timezone: string;
-            /** Skills */
-            skills: string[];
+            /** Title */
+            title: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Location */
+            location: string;
+            /** Organizer Id */
+            organizer_id: string | null;
+            /** Organizer Name */
+            organizer_name?: string | null;
+            /** Attendee Emails */
+            attendee_emails: string[];
+            provider: components["schemas"]["Provider"] | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -1667,7 +1937,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserOut"];
+                    "application/json": components["schemas"]["MeOut"];
                 };
             };
         };
@@ -1691,7 +1961,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserOut"];
+                    "application/json": components["schemas"]["MeOut"];
                 };
             };
             /** @description Validation Error */
@@ -1702,6 +1972,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    sign_out_everywhere_api_me_sign_out_everywhere_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1942,6 +2230,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MemberOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_my_membership_api_projects__project_id__me_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyMembershipPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    leave_project_api_projects__project_id__leave_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -2898,6 +3250,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    live_events_api_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    dashboard_api_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
                 };
             };
         };

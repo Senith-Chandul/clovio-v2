@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../../api/client';
-import { q } from '../../api/queries';
-import type { Task, TaskEvent, TaskIn, TaskPatch } from '../../api/types';
+import { q, deleting as hidden } from '../../api/queries';
+import type { ProjectSummary, Task, TaskEvent, TaskIn, TaskPatch } from '../../api/types';
 import { toast } from '../../ui/toast';
 
 export const keys = {
@@ -11,7 +11,12 @@ export const keys = {
   events: (taskId: string) => ['events', taskId] as const,
 };
 
-export const useProjects = () => useQuery(q.projects());
+const ORDER: Record<ProjectSummary['status'], number> = { active: 0, planning: 1, done: 2, archived: 3 };
+/** Projects in the order people work through them: running ones first, then by the nearest deadline. */
+const byUrgency = (projects: ProjectSummary[]) =>
+  [...projects].sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.deadline ?? '9999').localeCompare(b.deadline ?? '9999'));
+
+export const useProjects = () => useQuery({ ...q.projects(), select: byUrgency });
 export const useProject = (id: string) => useQuery(q.project(id));
 export const useTasks = (projectId: string) => useQuery(q.tasks(projectId));
 
@@ -91,5 +96,21 @@ export function useTaskActions(projectId: string) {
     );
   };
 
-  return { change, update, create, remove, bulk };
+  /** Take tasks off the page now and delete them when the toast goes, so Undo just puts them back. */
+  const removeLater = (ids: string[], message: string) => {
+    const gone = (tasks: Task[]) => tasks.filter((t) => !ids.includes(t.id));
+    ids.forEach((id) => hidden.add(id));
+    qc.setQueryData<Task[]>(key, (tasks) => tasks && gone(tasks));
+    const restore = () => {
+      ids.forEach((id) => hidden.delete(id));
+      refresh();
+    };
+    toast(message, {
+      undo: restore,
+      // shortcut: closing the tab before the toast goes keeps the tasks (nothing is lost); fine unless people complain.
+      then: () => remove.mutate(ids, { onSettled: () => ids.forEach((id) => hidden.delete(id)) }),
+    });
+  };
+
+  return { change, update, create, remove, removeLater, bulk };
 }

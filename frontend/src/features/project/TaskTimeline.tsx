@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import type { Milestone, Project, Task } from '../../api/types';
+import { fmtDate } from '../../lib/format';
 
 const DAY = 86_400_000;
 const MAX_DAYS = 180;
 /** An ISO date as local midnight, so a date never shows as the day before. */
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
-const short = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const short = (d: Date) => fmtDate(d.toLocaleDateString('en-CA')).slice(4); // "7 Dec", as fmtDate without the weekday
 
 /** The track behind every row: a line each Monday, and the deadline dashed. Positions are percentages. */
 function Track({ weeks, deadline, children }: { weeks: number[]; deadline: number | null; children?: ReactNode }) {
@@ -50,16 +51,17 @@ export default function TaskTimeline({ project, tasks, onOpen }: { project: Proj
       <div>
         <h2 className="clv-card-title">Timeline</h2>
         <p className="clv-card-sub">
-          Bars run from when work is planned to start to when it should be done. The dark line is the due date; red bars finish after it.
+          Bars run from when work is planned to start to when it should be done. The thin upright line is the due date; red bars finish after it.
           {project.deadline && ' The dashed line is the deadline.'}
         </p>
       </div>
       <div className="overflow-x-auto">
         <div className="min-w-[44rem]">
           <div className="flex items-end gap-3 pb-1 text-[11px] text-ink-muted">
-            <span className="w-52 shrink-0">Today, {short(today)}</span>
+            <span className="sticky left-0 z-[1] w-36 shrink-0 bg-surface shadow-[12px_0_0_var(--surface)] sm:w-52">Today, {short(today)}</span>
             <div className="relative h-4 flex-1">
-              {mondays.map((i) => (
+              {/* A Monday today (or tomorrow) would sit half under the "Today" label; its line still shows. */}
+              {mondays.filter((i) => i >= 2).map((i) => (
                 <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${(i / days) * 100}%` }}>
                   {short(new Date(today.getTime() + i * DAY))}
                 </span>
@@ -69,7 +71,7 @@ export default function TaskTimeline({ project, tasks, onOpen }: { project: Proj
           {groups.map(({ milestone, tasks: rows }) => (
             <div key={milestone?.id ?? 'none'} className="border-t border-line py-2">
               <div className="flex items-center gap-3">
-                <span className="w-52 shrink-0 truncate text-[13px] font-bold">{milestone?.title ?? 'No milestone'}</span>
+                <span className="sticky left-0 z-[1] h-8 w-36 shrink-0 truncate bg-surface leading-8 shadow-[12px_0_0_var(--surface)] sm:w-52 text-[13px] font-bold">{milestone?.title ?? 'No milestone'}</span>
                 <Track weeks={weeks} deadline={deadline}>
                   {milestone?.due_date && (
                     <span className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-ink" style={{ left: `${at(milestone.due_date)}%` }}
@@ -82,7 +84,7 @@ export default function TaskTimeline({ project, tasks, onOpen }: { project: Proj
                 const start = t.forecast_start ?? t.forecast_finish;
                 return (
                   <div key={t.id} className="flex items-center gap-3">
-                    <button type="button" onClick={() => onOpen(t.id)} className="w-52 shrink-0 truncate text-left text-[13px] hover:text-primary">
+                    <button type="button" onClick={() => onOpen(t.id)} className="sticky left-0 z-[1] h-8 w-36 shrink-0 truncate bg-surface leading-8 shadow-[12px_0_0_var(--surface)] sm:w-52 text-left text-[13px] hover:text-primary">
                       {t.title}
                       <span className="text-ink-muted">{name(t.assignee_id) ? ` · ${name(t.assignee_id)}` : ''}</span>
                     </button>

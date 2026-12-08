@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.db import get_db
 from app.core.security import create_token, get_current_user, hash_password, verify_password
 from app.models import ConnectedAccount, Provider, User, utcnow
-from app.schemas import MeIn, Name, UserOut
+from app.schemas import MeIn, MeOut, Name
 from app.services import oauth
 
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -79,7 +79,7 @@ def oauth_callback(provider: Provider, request: Request, code: str | None = None
         if linking:
             target = f"{settings.FRONTEND_URL}/settings#{urlencode({'connected': provider})}"
         else:
-            target = f"{settings.FRONTEND_URL}/auth/callback#{urlencode({'token': create_token(user.id), 'next': data['next']})}"
+            target = f"{settings.FRONTEND_URL}/auth/callback#{urlencode({'token': create_token(user), 'next': data['next']})}"
     except (HTTPException, oauth.OAuthError) as failure:
         db.rollback()
         message = failure.detail if isinstance(failure, HTTPException) else str(failure)
@@ -105,11 +105,11 @@ def signup(body: SignupIn, db: Session = Depends(get_db)):
         existing.password_hash = hash_password(body.password)
         existing.last_login_at = utcnow()
         db.commit()
-        return Token(access_token=create_token(existing.id))
+        return Token(access_token=create_token(existing))
     user = User(email=email, name=body.name, password_hash=hash_password(body.password), last_login_at=utcnow())
     db.add(user)
     db.commit()
-    return Token(access_token=create_token(user.id))
+    return Token(access_token=create_token(user))
 
 
 @router.post("/auth/login", response_model=Token)
@@ -119,17 +119,28 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password.")
     user.last_login_at = utcnow()
     db.commit()
-    return Token(access_token=create_token(user.id))
+    return Token(access_token=create_token(user))
 
 
-@router.get("/me", response_model=UserOut)
+@router.get("/me", response_model=MeOut)
 def me(user: User = Depends(get_current_user)):
     return user
 
 
-@router.patch("/me", response_model=UserOut)
+@router.patch("/me", response_model=MeOut)
 def update_me(body: MeIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
+    changes = body.model_dump(exclude_unset=True, exclude_none=True)
+    start, end = changes.get("work_start", user.work_start), changes.get("work_end", user.work_end)
+    if start >= end:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Your working day has to end after it starts.")
+    for field, value in changes.items():
         setattr(user, field, value)
     db.commit()
     return user
+
+
+@router.post("/me/sign-out-everywhere", status_code=status.HTTP_204_NO_CONTENT)
+def sign_out_everywhere(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Every token made so far stops working, this one included."""
+    user.token_version += 1
+    db.commit()

@@ -4,6 +4,7 @@ import { SendHorizontal } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import { q } from '../../api/queries';
 import type { ChatMessage } from '../../api/types';
+import { fmtAgo } from '../../lib/format';
 import { newId } from '../../lib/id';
 import { reducedMotion, useArrivals } from '../../lib/motion';
 import { Skeleton } from '../../ui/Skeleton';
@@ -11,8 +12,7 @@ import { toast } from '../../ui/toast';
 import { useMe } from '../auth/useMe';
 import { useChats } from './queries';
 
-const stamp = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const stamp = fmtAgo;
 
 /** One chat: its messages (polled every few seconds, which also marks them read) and a box to write in. */
 export default function ChatThread({ chatId, className = 'h-[60vh]' }: { chatId: string; className?: string }) {
@@ -23,6 +23,19 @@ export default function ChatThread({ chatId, className = 'h-[60vh]' }: { chatId:
   const atBottom = useRef(true);
   const key = ['chat', chatId];
   const messages = useQuery(q.messages(chatId));
+  // On a phone or tablet the page scrolls the box you type in to just above the tab bar when a chat opens, so the
+  // newest messages and the field are in view, as in a messaging app. Once per chat.
+  const composer = useRef<HTMLFormElement>(null);
+  const loaded = messages.isSuccess;
+  useEffect(() => {
+    if (!loaded || !window.matchMedia('(max-width: 1023.98px)').matches) return;
+    // After the view's slide-in (a scroll during a view transition is undone) and the browser's own scroll restore.
+    const timer = window.setTimeout(
+      () => composer.current?.scrollIntoView({ block: 'end', behavior: reducedMotion() ? 'auto' : 'smooth' }),
+      reducedMotion() ? 0 : 320,
+    );
+    return () => window.clearTimeout(timer);
+  }, [loaded, chatId]);
   // The message shows at once with the id the browser chose; the server keeps that id, so nothing jumps.
   const send = useMutation({
     mutationFn: (m: ChatMessage) => api.post<ChatMessage>(`/api/chats/${chatId}/messages`, { id: m.id, body: m.body }).then((r) => r.data),
@@ -97,7 +110,7 @@ export default function ChatThread({ chatId, className = 'h-[60vh]' }: { chatId:
           );
         })}
       </div>
-      <form className="flex items-center gap-2" onSubmit={submit}>
+      <form ref={composer} className="flex scroll-mb-[calc(var(--tabbar-h)+16px+var(--safe-b))] items-center gap-2" onSubmit={submit}>
         <input aria-label="Message" className="clv-input min-w-0 flex-1" placeholder="Write a message" enterKeyHint="send" autoComplete="off" maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="clv-icon-btn shrink-0 bg-primary text-on-primary hover:text-on-primary" aria-label="Send" disabled={!text.trim()}>
           <SendHorizontal aria-hidden="true" />

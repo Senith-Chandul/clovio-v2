@@ -37,18 +37,17 @@ def verify_password(password: str, stored: str | None) -> bool:
     return hmac.compare_digest(actual, bytes.fromhex(digest))
 
 
-def create_token(user_id: uuid.UUID) -> str:
+def create_token(user: User) -> str:
     expires = datetime.now(UTC) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return jwt.encode({"sub": str(user_id), "exp": expires}, settings.SECRET_KEY, algorithm="HS256")
+    # "v": signing out every device raises the user's token_version, which turns down every token made before.
+    return jwt.encode({"sub": str(user.id), "v": user.token_version, "exp": expires}, settings.SECRET_KEY, algorithm="HS256")
 
 
 _bearer = HTTPBearer(auto_error=False)
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    db: Session = Depends(get_db),
-) -> User:
+def user_for_token(db: Session, credentials: HTTPAuthorizationCredentials | None) -> User:
+    """The signed-in user, or 401."""
     unauthorized = HTTPException(
         status.HTTP_401_UNAUTHORIZED,
         "Sign in again: your session is missing or has expired.",
@@ -61,6 +60,13 @@ def get_current_user(
         user = db.get(User, uuid.UUID(payload["sub"]))
     except (jwt.PyJWTError, KeyError, ValueError):
         raise unauthorized
-    if user is None:
+    if user is None or payload.get("v", 0) != user.token_version:
         raise unauthorized
     return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    return user_for_token(db, credentials)

@@ -109,6 +109,34 @@ def test_rebalance_previews_then_applies_and_respects_hand_picks(setup):
     client.post(f"/api/projects/{pid}/schedule", json={"apply": True}, headers=owner)
     tasks = {t["id"]: t for t in client.get(f"/api/projects/{pid}/tasks", headers=owner).json()}
     assert tasks[food["id"]]["assignee_id"] == members["member@example.com"]
-    assert not tasks[food["id"]]["assignee_locked"] and tasks[food["id"]]["assignment_note"].startswith("Has catering")
+    assert not tasks[food["id"]]["assignee_locked"] and tasks[food["id"]]["assignment_note"] == "Has catering"  # no dates: they'd go stale
     assert tasks[food["id"]]["forecast_finish"] is not None
     assert tasks[pinned["id"]]["assignee_id"] == members["owner@example.com"] and tasks[pinned["id"]]["assignee_locked"]
+
+
+def test_rebalance_never_offers_a_later_finish(setup, monkeypatch):
+    from dataclasses import replace
+    from datetime import timedelta
+
+    from app.services import rebalance
+
+    client, pid, _, owner, member = setup
+    members = {m["email"]: m["user_id"] for m in client.get(f"/api/projects/{pid}", headers=owner).json()["members"]}
+    add(client, pid, owner, title="Menu", estimate_hours=3)
+    client.post(f"/api/projects/{pid}/schedule", json={"apply": True}, headers=owner)  # the scheduler's pick: movable
+    real = rebalance.scheduler.run
+
+    def later(db, project, tasks, deps, movable):
+        # The rerun hands the task to someone else and finishes ten days later, as the greedy pass once did.
+        slots = real(db, project, tasks, deps, movable)
+        if not movable:
+            return slots
+        other = next(uid for uid in members.values() if uid != str(slots[tasks[0].id].assignee))
+        return {k: replace(s, assignee=uuid.UUID(other), finish=s.finish + timedelta(days=10)) for k, s in slots.items()}
+
+    monkeypatch.setattr(rebalance.scheduler, "run", later)
+    preview = client.post(f"/api/projects/{pid}/schedule", json={}, headers=owner).json()
+    assert preview["moves"] == []
+    before = client.get(f"/api/projects/{pid}/tasks", headers=owner).json()[0]
+    client.post(f"/api/projects/{pid}/schedule", json={"apply": True}, headers=owner)
+    assert client.get(f"/api/projects/{pid}/tasks", headers=owner).json()[0]["assignee_id"] == before["assignee_id"]

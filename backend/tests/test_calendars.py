@@ -127,7 +127,7 @@ def test_connect_a_calendar_then_meet_then_cancel(client, login, fake):
     owner, member = login("owner@example.com", "Olu Owner"), login("member@example.com", "Mia Member")
     pid = client.post("/api/projects", json={"name": "Gala"}, headers=owner).json()["id"]
     mia = client.post(f"/api/projects/{pid}/members", json={"email": "member@example.com"}, headers=owner).json()["user_id"]
-    body = {"title": "Venue walk-through", "starts_at": "2026-11-30T04:30:00Z", "minutes": 60, "attendee_ids": [mia]}
+    body = {"title": "Venue walk-through", "starts_at": "2030-12-02T04:30:00Z", "minutes": 60, "attendee_ids": [mia]}
     assert client.post(f"/api/projects/{pid}/meetings", json=body, headers=owner).status_code == 409  # no calendar yet
 
     connect = client.post("/api/calendars/google/connect", headers=owner).json()["url"]
@@ -147,7 +147,7 @@ def test_connect_a_calendar_then_meet_then_cancel(client, login, fake):
     assert json.loads(sent.content)["attendees"] == [{"email": "member@example.com"}]
     assert [m["title"] for m in client.get(f"/api/projects/{pid}/meetings", headers=member).json()] == ["Venue walk-through"]
     note = client.get("/api/notifications", headers=member).json()["items"][0]["text"]
-    assert note == "Olu Owner invited you to “Venue walk-through” on Mon 30 Nov, 04:30."  # Mia's zone is UTC
+    assert note == "Olu Owner invited you to “Venue walk-through” on Mon 2 Dec, 04:30."  # Mia's zone is UTC
 
     meeting = made.json()["id"]
     assert client.delete(f"/api/meetings/{meeting}", headers=member).status_code == 403  # not the organiser
@@ -163,7 +163,7 @@ def test_a_dead_refresh_token_asks_the_person_to_reconnect(client, login, fake):
     sign_in(client, fake, "google", {"sub": "g-5", "email": "o@example.com", "email_verified": True}, link=ticket)
     oauth._access.clear()  # the access token ran out
     fake.routes[("POST", oauth.ENDPOINTS[Provider.google].token)] = (400, {"error": "invalid_grant"})
-    body = {"title": "Sync", "starts_at": "2026-11-30T04:30:00Z", "minutes": 30, "attendee_ids": []}
+    body = {"title": "Sync", "starts_at": "2030-12-02T04:30:00Z", "minutes": 30, "attendee_ids": []}
     res = client.post(f"/api/projects/{pid}/meetings", json=body, headers=owner)
     assert res.status_code == 409 and "Reconnect" in res.json()["detail"]
     assert client.get("/api/calendars", headers=owner).json()["accounts"][0]["needs_reconnect"] is True
@@ -202,9 +202,9 @@ def test_busy_hours_count_only_the_local_working_day():
 
 def test_suggested_times_avoid_everyones_busy_time(client):
     monday_7am = datetime(2026, 11, 23, 7, 0, tzinfo=UTC)
-    me = SimpleNamespace(id=uuid.uuid4(), name="Olu", timezone="UTC")
-    them = SimpleNamespace(id=uuid.uuid4(), name="Mia", timezone="UTC")
-    nobody_knows = SimpleNamespace(id=uuid.uuid4(), name="Ravi", timezone="UTC")
+    me = SimpleNamespace(id=uuid.uuid4(), name="Olu", timezone="UTC", work_days=[0, 1, 2, 3, 4], work_start=540, work_end=1020)
+    them = SimpleNamespace(id=uuid.uuid4(), name="Mia", timezone="UTC", work_days=[0, 1, 2, 3, 4], work_start=540, work_end=1020)
+    nobody_knows = SimpleNamespace(id=uuid.uuid4(), name="Ravi", timezone="UTC", work_days=[0, 1, 2, 3, 4], work_start=540, work_end=1020)
     calendars._busy[me.id] = (monday_7am, [(monday_7am.replace(hour=9), monday_7am.replace(hour=10, minute=30))])
     calendars._busy[them.id] = (monday_7am, [(monday_7am.replace(hour=11), monday_7am.replace(hour=12))])
     with SessionLocal() as db:

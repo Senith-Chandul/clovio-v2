@@ -29,3 +29,21 @@ def test_people_hear_about_their_work_once_the_project_starts(client, login):
     assert client.post("/api/notifications/read", headers=member).json() == {"count": 2}
     after = inbox(member)
     assert after["unread"] == 0 and all(n["read_at"] for n in after["items"])
+
+
+def test_a_kind_turned_off_in_settings_is_not_stored(client, login):
+    owner, member = login("owner@example.com", "Olu Owner"), login("member@example.com", "Mia Member")
+    pid = client.post("/api/projects", json={"name": "Expo"}, headers=owner).json()["id"]
+    mia = client.post(f"/api/projects/{pid}/members", json={"email": "member@example.com"}, headers=owner).json()["user_id"]
+    client.patch(f"/api/projects/{pid}", json={"status": "active"}, headers=owner)
+
+    assert client.patch("/api/me", json={"notify_off": ["assigned"]}, headers=member).json()["notify_off"] == ["assigned"]
+    client.post(f"/api/projects/{pid}/tasks", json={"title": "Print badges", "assignee_id": mia}, headers=owner)
+    assert client.get("/api/notifications", headers=member).json()["unread"] == 0
+
+    # Blocked tasks still reach the managers, who left that kind on.
+    task = client.post(f"/api/projects/{pid}/tasks", json={"title": "Book venue", "assignee_id": mia}, headers=owner).json()
+    client.patch(f"/api/tasks/{task['id']}", json={"status": "blocked"}, headers=member)
+    assert client.get("/api/notifications", headers=owner).json()["unread"] == 1
+
+    assert client.patch("/api/me", json={"notify_off": ["everything"]}, headers=member).status_code == 422

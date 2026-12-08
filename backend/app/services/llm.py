@@ -20,6 +20,8 @@ def _providers():
         yield "deepseek", "https://api.deepseek.com/chat/completions", settings.DEEPSEEK_API_KEY, settings.DEEPSEEK_MODEL
     if settings.GROQ_API_KEY:
         yield "groq", "https://api.groq.com/openai/v1/chat/completions", settings.GROQ_API_KEY, settings.AI_MODEL
+        if settings.AI_FALLBACK_MODEL and settings.AI_FALLBACK_MODEL != settings.AI_MODEL:
+            yield "groq", "https://api.groq.com/openai/v1/chat/completions", settings.GROQ_API_KEY, settings.AI_FALLBACK_MODEL
 
 
 def _ask(url: str, key: str, model: str, system: str, user: str) -> str:
@@ -72,12 +74,26 @@ def complete_json(system: str, user: str, schema: type[T]) -> T:
     providers = list(_providers())
     if not providers:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The AI isn't set up yet: add GROQ_API_KEY to backend/.env.")
-    for name, url, key, model in providers:
+    limited = False
+    for index, (name, url, key, model) in enumerate(providers):
         for attempt in range(2):
             try:
                 return schema.model_validate_json(_ask(url, key, model, system, user))
             except (httpx.HTTPError, ValueError, ValidationError) as e:
                 # Log the reason only; the answer itself can hold characters the Windows console can't print.
                 log.warning("AI call to %s (%s) failed, attempt %d: %s", name, model, attempt + 1, str(e)[:300])
-                time.sleep(1 + attempt)
+                pause = 1 + attempt
+                if isinstance(e, httpx.HTTPStatusError) and e.response.status_code == 429:
+                    # Too many requests (Groq's free plan): go straight to the next model if there is one, else wait
+                    # as long as it asks, within reason.
+                    limited = True
+                    if index < len(providers) - 1:
+                        break
+                    try:
+                        pause = min(8.0, max(1.0, float(e.response.headers.get("retry-after", pause))))
+                    except ValueError:
+                        pass
+                time.sleep(pause)
+    if limited:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Clovio's AI is getting too many requests right now. Try again in a few seconds.")
     raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The AI didn't give a usable answer. Try again in a minute.")
