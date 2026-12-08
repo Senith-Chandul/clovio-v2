@@ -328,6 +328,36 @@ class MeetingOut(Orm):
     provider: Provider | None
 
 
+class UpcomingMeeting(MeetingOut):
+    project_id: uuid.UUID
+    project_name: str
+
+
+class ProjectHealth(BaseModel):
+    """How one started or draft project stands today, for the home dashboard (from the same numbers as its Overview)."""
+    id: uuid.UUID
+    name: str
+    status: ProjectStatus
+    role: Role
+    deadline: date | None
+    progress: float  # share of the estimated hours that are done
+    tasks_total: int
+    tasks_done: int
+    predicted_finish: date | None
+    at_risk: int
+    overdue: int
+    blocked: int
+    unassigned: int
+    late_milestones: int
+    next_milestone: MilestoneProgress | None  # the first one with work left
+    my_open: int  # open tasks in it that are yours
+
+
+class DashboardOut(BaseModel):
+    projects: list[ProjectHealth]
+    meetings: list[UpcomingMeeting]  # yours, in the next 7 days
+
+
 class SuggestIn(BaseModel):
     attendee_ids: Annotated[list[uuid.UUID], Field(max_length=100)]
     minutes: Annotated[int, Field(ge=15, le=480)]

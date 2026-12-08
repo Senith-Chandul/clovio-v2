@@ -34,7 +34,7 @@ const HISTORY = 6;
 export function useAssist(projectId?: string) {
   const qc = useQueryClient();
   const [turns, setTurns] = useState<Turn[]>([]);
-  const refresh = () => ['tasks', 'my-tasks', 'projects', 'project', 'events', 'overview'].forEach((key) => qc.invalidateQueries({ queryKey: [key] }));
+  const refresh = () => ['tasks', 'my-tasks', 'projects', 'project', 'events', 'overview', 'dashboard'].forEach((key) => qc.invalidateQueries({ queryKey: [key] }));
 
   // The question still waiting for a yes: the latest reply's, until something else is said.
   const last = turns.at(-1);

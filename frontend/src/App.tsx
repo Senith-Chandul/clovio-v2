@@ -10,7 +10,7 @@ import ChatPage from './features/chat/ChatPage';
 import { useMe } from './features/auth/useMe';
 import MyTasksPage from './features/my/MyTasksPage';
 import ProjectPage from './features/project/ProjectPage';
-import ProjectsPage from './features/projects/ProjectsPage';
+import HomePage from './features/home/HomePage';
 import NewProjectPage from './features/wizard/NewProjectPage';
 import PlanPage from './features/wizard/PlanPage';
 import SettingsPage from './features/settings/SettingsPage';
@@ -113,7 +113,7 @@ export default function App() {
         <Route path="/signup" element={<AuthPage key="signup" mode="signup" />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
         <Route element={<RequireAuth />}>
-          <Route path="/" element={<ProjectsPage />} />
+          <Route path="/" element={<HomePage />} />
           <Route path="/my" element={<MyTasksPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/chat" element={<ChatPage />} />

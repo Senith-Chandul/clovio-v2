@@ -23,7 +23,7 @@ type LiveEvent = { t: 'project' | 'chat'; id: string } | { t: 'notifications' };
 function reload(qc: QueryClient, e: LiveEvent) {
   const keys: unknown[][] =
     e.t === 'project'
-      ? [['project', e.id], ['tasks', e.id], ['meetings', e.id], ['projects'], ['my-tasks'], ['events']]
+      ? [['project', e.id], ['tasks', e.id], ['meetings', e.id], ['projects'], ['my-tasks'], ['events'], ['dashboard']]
       : e.t === 'chat'
         ? [['chat', e.id], ['chats']]
         : [['notifications']];

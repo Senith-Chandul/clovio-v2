@@ -1,7 +1,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { isLive } from '../lib/live';
 import { api } from './client';
-import type { Calendars, ChatMessage, Chats, Meeting, MyTask, Overview, Project, ProjectSummary, Task } from './types';
+import type { Calendars, ChatMessage, Chats, Dashboard, Meeting, MyTask, Overview, Project, ProjectSummary, Task } from './types';
 
 /** Tasks deleted on screen whose Undo is still showing: a refetch meanwhile mustn't bring them back. */
 export const deleting = new Set<string>();
@@ -29,6 +29,7 @@ export const q = {
   // The sidebar badge reads it too.
   chats: () => queryOptions({ queryKey: ['chats'], queryFn: get<Chats>('/api/chats'), refetchInterval: poll(10_000) }),
   messages: (chatId: string) => queryOptions({ queryKey: ['chat', chatId], queryFn: get<ChatMessage[]>(`/api/chats/${chatId}/messages`), refetchInterval: poll(3_000) }),
+  dashboard: () => queryOptions({ queryKey: ['dashboard'], queryFn: get<Dashboard>('/api/dashboard'), refetchInterval: poll(30_000) }),
   myTasks: () => queryOptions({ queryKey: ['my-tasks'], queryFn: get<MyTask[]>('/api/my/tasks'), refetchInterval: poll(15_000) }),
   calendars: () => queryOptions({ queryKey: ['calendars'], queryFn: get<Calendars>('/api/calendars') }),
 };
@@ -43,7 +44,10 @@ export function prefetchPath(qc: QueryClient, path: string) {
     qc.prefetchQuery(q.tasks(project[1]));
     qc.prefetchQuery(q.overview(project[1])); // a project opens on its overview
   } else if (chat) qc.prefetchQuery(q.messages(chat[1]));
-  else if (pathname === '/') qc.prefetchQuery(q.projects());
+  else if (pathname === '/') {
+    qc.prefetchQuery(q.dashboard());
+    qc.prefetchQuery(q.projects());
+  }
   else if (pathname === '/my') qc.prefetchQuery(q.myTasks());
   else if (pathname === '/chat') qc.prefetchQuery(q.chats());
   else if (pathname === '/settings') qc.prefetchQuery(q.calendars());

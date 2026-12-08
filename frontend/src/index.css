@@ -635,20 +635,52 @@
   .clv-pending { opacity: 0.6; }
   .clv-offline { display: flex; align-items: center; gap: var(--space-2); padding: 10px 14px; border-radius: var(--radius-lg); background: var(--warning-soft); color: var(--warning-text); font-size: 13px; font-weight: 600; animation: clv-pop-in var(--dur-slide) var(--ease-out) both; }
   /* A project on the projects page: what's done on the left, the days left on the right. */
-  .clv-project { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-5); align-items: start; color: inherit; text-decoration: none; }
-  .clv-project-name { margin: 0; font-size: 19px; line-height: 26px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
-  .clv-countdown { display: flex; flex-direction: column; align-items: flex-end; min-width: 7rem; padding-left: var(--space-5); border-left: 1px solid var(--line); text-align: right; }
-  .clv-countdown-number { font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
-  .clv-countdown-label { margin-top: 6px; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-  .clv-countdown[data-tone="soon"] .clv-countdown-number { color: var(--warning-text); }
-  .clv-countdown[data-tone="bad"] .clv-countdown-number { color: var(--danger-text); }
-  @media (max-width: 639.98px) {
-    .clv-project { grid-template-columns: 1fr; gap: var(--space-3); }
-    .clv-countdown { order: -1; flex-direction: row; align-items: baseline; gap: var(--space-2); min-width: 0; padding: 0; border: 0; text-align: left; }
-    .clv-countdown-number { font-size: 28px; }
-    .clv-countdown-label { margin: 0; }
+  /* Home's projects: a row each, with the runway (today → deadline, the predicted finish as a dot). */
+  .clv-proj-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) 7rem; grid-template-areas: "name runway status"; align-items: center; gap: var(--space-5); padding: var(--space-4); border-radius: var(--radius-lg); color: inherit; text-decoration: none; transition: background-color var(--dur-quick) var(--ease-out); }
+  .clv-proj-row + .clv-proj-row { box-shadow: inset 0 1px 0 var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+  .clv-proj-row-name { grid-area: name; }
+  .clv-proj-row-runway { grid-area: runway; }
+  .clv-proj-row-status { grid-area: status; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+  .clv-proj-row:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+  @media (hover: hover) { .clv-proj-row:hover { background: var(--surface-sunken); } }
+  /* The rows size to their panel, not the window: on a laptop the panel is a column beside the sidebar. */
+  .clv-proj-list { container-type: inline-size; }
+  @container (max-width: 640px) {
+    .clv-proj-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name status" "runway runway"; gap: var(--space-3) var(--space-4); align-items: start; }
   }
-  @media (hover: hover) { a.clv-project:hover .clv-project-name { color: var(--primary); } }
+  /* Home's layout. The last left row takes up any height the sidebar adds, so the left items stay together. */
+  .clv-home-grid { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); grid-template-areas: "attention" "aside" "projects"; }
+  .clv-home-attention { grid-area: attention; }
+  .clv-home-aside { grid-area: aside; }
+  .clv-home-projects { grid-area: projects; }
+  @media (min-width: 1024px) {
+    .clv-home-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "attention aside" "projects aside"; align-items: start; }
+    .clv-home-aside { position: sticky; top: var(--space-4); }
+  }
+  .clv-runway { position: relative; height: 14px; }
+  .clv-runway-track { position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: var(--radius-full); background: var(--line); }
+  .clv-runway-gap { position: absolute; top: 5px; height: 4px; border-radius: var(--radius-full); }
+  .clv-runway-gap[data-tone="bad"] { background: var(--danger); }
+  .clv-runway-gap[data-tone="good"] { background: var(--secondary); }
+  .clv-runway-today { position: absolute; top: 3px; width: 8px; height: 8px; margin-left: -4px; border-radius: var(--radius-full); background: var(--surface); box-shadow: inset 0 0 0 2px var(--ink-subtle); }
+  .clv-runway-deadline { position: absolute; top: 0; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+  .clv-runway-finish { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; border-radius: var(--radius-full); background: var(--primary); box-shadow: 0 0 0 2px var(--surface); }
+  .clv-runway-finish[data-tone="bad"] { background: var(--danger); }
+  .clv-runway-finish[data-tone="good"] { background: var(--secondary); }
+  /* Home: a section heading on the page background, the "needs attention" list, and compact rows. */
+  .clv-section-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 700; color: var(--ink); }
+  .clv-attention, .clv-week-row { display: flex; align-items: center; gap: var(--space-3); padding: 10px var(--space-2); border-radius: var(--radius-lg); color: inherit; text-decoration: none; transition: background-color var(--dur-quick) var(--ease-out); }
+  .clv-attention { align-items: flex-start; }
+  .clv-attention-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--ground); color: var(--ink-muted); }
+  .clv-attention-icon svg { width: 16px; height: 16px; }
+  .clv-attention[data-tone="bad"] .clv-attention-icon { background: var(--danger-soft); color: var(--danger-text); }
+  .clv-attention[data-tone="warn"] .clv-attention-icon { background: var(--warning-soft); color: var(--warning-text); }
+  .clv-attention[data-tone="info"] .clv-attention-icon { background: var(--primary-soft); color: var(--primary-strong); }
+  .clv-attention:focus-visible, .clv-week-row:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+  @media (hover: hover) { .clv-attention:hover, .clv-week-row:hover { background: var(--surface-sunken); } }
+  .clv-date-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-lg); background: var(--primary-soft); color: var(--primary-strong); line-height: 1; }
+  .clv-date-tile span { font-size: 10px; font-weight: 600; text-transform: none; }
+  .clv-date-tile strong { margin-top: 2px; font-size: 16px; font-weight: 700; }
   a.clv-card { transition: box-shadow var(--dur-quick) var(--ease-out), transform var(--dur-press) var(--ease-out); }
   a.clv-card:active { transform: scale(0.99); }
 }

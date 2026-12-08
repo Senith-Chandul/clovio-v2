@@ -720,6 +720,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard
+         * @description Drafts and started projects get their full forecast (one scheduler run each, as their Overview does); finished
+         *     and archived ones are only on the projects list.
+         */
+        get: operations["dashboard_api_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -898,6 +919,13 @@ export interface components {
         CountOut: {
             /** Count */
             count: number;
+        };
+        /** DashboardOut */
+        DashboardOut: {
+            /** Projects */
+            projects: components["schemas"]["ProjectHealth"][];
+            /** Meetings */
+            meetings: components["schemas"]["UpcomingMeeting"][];
         };
         /** DirectIn */
         DirectIn: {
@@ -1369,6 +1397,44 @@ export interface components {
             /** Overdue */
             overdue: number;
         };
+        /**
+         * ProjectHealth
+         * @description How one started or draft project stands today, for the home dashboard (from the same numbers as its Overview).
+         */
+        ProjectHealth: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            status: components["schemas"]["ProjectStatus"];
+            role: components["schemas"]["Role"];
+            /** Deadline */
+            deadline: string | null;
+            /** Progress */
+            progress: number;
+            /** Tasks Total */
+            tasks_total: number;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Predicted Finish */
+            predicted_finish: string | null;
+            /** At Risk */
+            at_risk: number;
+            /** Overdue */
+            overdue: number;
+            /** Blocked */
+            blocked: number;
+            /** Unassigned */
+            unassigned: number;
+            /** Late Milestones */
+            late_milestones: number;
+            next_milestone: components["schemas"]["MilestoneProgress"] | null;
+            /** My Open */
+            my_open: number;
+        };
         /** ProjectIn */
         ProjectIn: {
             /**
@@ -1691,6 +1757,42 @@ export interface components {
             body?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** UpcomingMeeting */
+        UpcomingMeeting: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Location */
+            location: string;
+            /** Organizer Id */
+            organizer_id: string | null;
+            /** Organizer Name */
+            organizer_name?: string | null;
+            /** Attendee Emails */
+            attendee_emails: string[];
+            provider: components["schemas"]["Provider"] | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3167,6 +3269,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    dashboard_api_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
             };
         };
     };

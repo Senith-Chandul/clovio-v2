@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import assist, auth, calendars, chat, live, notifications, plan, projects, tasks
+from app.api import assist, auth, calendars, chat, dashboard, live, notifications, plan, projects, tasks
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.services import live as live_updates
@@ -41,7 +41,7 @@ def health():
     return {"ok": True}
 
 
-for module in (auth, projects, tasks, plan, assist, notifications, calendars, chat, live):
+for module in (auth, projects, tasks, plan, assist, notifications, calendars, chat, live, dashboard):
     app.include_router(module.router)
 
 if settings.LIVE_UPDATES:

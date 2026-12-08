@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { FolderKanban, ListChecks, LogOut, MessagesSquare, Settings, WifiOff } from 'lucide-react';
+import { LayoutDashboard, ListChecks, LogOut, MessagesSquare, Settings, WifiOff } from 'lucide-react';
 import { signOut } from '../api/client';
 import { useMe } from '../features/auth/useMe';
 import { useChats } from '../features/chat/queries';
@@ -13,7 +13,7 @@ import Avatar from '../ui/Avatar';
 import NotificationBell from './NotificationBell';
 
 const NAV = [
-  { to: '/', label: 'Projects', icon: FolderKanban },
+  { to: '/', label: 'Home', icon: LayoutDashboard },
   { to: '/my', label: 'My tasks', icon: ListChecks },
   { to: '/chat', label: 'Chat', icon: MessagesSquare },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -35,7 +35,7 @@ interface AppShellProps {
 
 function Brand() {
   return (
-    <Link to="/" className="flex items-center gap-2.5 rounded-xl px-2 py-0.5 no-underline" aria-label="Clovio, your projects">
+    <Link to="/" className="flex items-center gap-2.5 rounded-xl px-2 py-0.5 no-underline" aria-label="Clovio, home">
       <span className="flex h-[34px] w-[34px] items-center justify-center rounded-[11px] bg-primary-soft text-primary">
         <ClovioMark className="h-5 w-5" strokeWidth={10} />
       </span>
