@@ -1,10 +1,11 @@
 import { Link, NavLink, useNavigate, useParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, FolderKanban } from 'lucide-react';
+import { ArrowLeft, FolderKanban, SquarePen } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import AppShell from '../../layout/AppShell';
 import { usePrefetch } from '../../lib/prefetch';
 import Avatar from '../../ui/Avatar';
+import Menu from '../../ui/Menu';
 import { Skeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import ChatThread from './ChatThread';
@@ -34,16 +35,14 @@ export default function ChatPage() {
       <div className="grid items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
         <section className={`clv-card gap-0 ${id ? 'hidden lg:flex' : ''}`} aria-label="Your chats">
           {!!chats.data?.people.length && (
-            <select
-              aria-label="Message someone"
-              className="clv-select mb-3 w-full"
-              value=""
-              disabled={direct.isPending}
-              onChange={(e) => e.target.value && direct.mutate(e.target.value)}
+            <Menu
+              label="Message someone"
+              options={chats.data.people.map((p) => ({ value: p.user_id, label: p.name, icon: <Avatar name={p.name} size="sm" /> }))}
+              onChange={(id) => direct.mutate(id)}
+              className="clv-btn clv-btn-sm mb-3 w-full justify-start bg-ground text-ink-muted"
             >
-              <option value="">Message someone…</option>
-              {chats.data.people.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}</option>)}
-            </select>
+              <SquarePen aria-hidden="true" /> Message someone
+            </Menu>
           )}
           {chats.isPending && (
             <div className="flex flex-col gap-3 py-1" role="status" aria-label="Loading your chats">

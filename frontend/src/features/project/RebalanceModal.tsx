@@ -8,7 +8,8 @@ import { toast } from '../../ui/toast';
 import { keys } from '../projects/queries';
 
 /** Preview what a rebalance would move, then apply it. */
-export default function RebalanceModal({ project, onClose }: { project: Project; onClose: () => void }) {
+/** `before` is the forecast now, so the preview reads as a change ("Tue 22 Dec → Mon 21 Dec"). */
+export default function RebalanceModal({ project, before, onClose }: { project: Project; before: { finish?: string; atRisk: number }; onClose: () => void }) {
   const qc = useQueryClient();
   const names = new Map(project.members.map((m) => [m.user_id, m.name]));
   const preview = useQuery({
@@ -43,12 +44,12 @@ export default function RebalanceModal({ project, onClose }: { project: Project;
         {preview.isError && <p className="text-sm text-danger-text">{errorMessage(preview.error, "Couldn't work it out.")}</p>}
         {result && (
           <>
-            <p className="text-[13px] font-semibold">
-              {result.predicted_finish ? `Predicted finish after the change: ${fmtDate(result.predicted_finish)}.` : 'No assigned work yet.'}
-              {result.at_risk > 0 && ` ${result.at_risk} at risk.`}
-            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Change label="Predicted finish" from={before.finish ? fmtDate(before.finish) : '–'} to={result.predicted_finish ? fmtDate(result.predicted_finish) : '–'} better={!!before.finish && !!result.predicted_finish && result.predicted_finish < before.finish} />
+              <Change label="Tasks at risk" from={String(before.atRisk)} to={String(result.at_risk)} better={result.at_risk < before.atRisk} />
+            </div>
             {result.moves.length === 0 ? (
-              <p className="text-[13px] text-ink-muted">Everything is already with whoever finishes it soonest.</p>
+              <p className="text-[13px] text-ink-muted">Moving work around wouldn't finish any sooner right now, so nothing needs to change.</p>
             ) : (
               <div className="max-h-[50vh] overflow-y-auto overscroll-contain">
                 {result.moves.map((m) => (
@@ -75,5 +76,24 @@ export default function RebalanceModal({ project, onClose }: { project: Project;
       </div>
       )}
     </Modal>
+  );
+}
+
+function Change({ label, from, to, better }: { label: string; from: string; to: string; better: boolean }) {
+  return (
+    <div className="rounded-2xl bg-surface-sunken px-4 py-3">
+      <div className="text-[12px] text-ink-muted">{label}</div>
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[15px] font-bold">
+        {from === to ? (
+          <span>{to} <span className="text-[12px] font-medium text-ink-muted">(no change)</span></span>
+        ) : (
+          <>
+            <span className="text-ink-subtle line-through decoration-1">{from}</span>
+            <span aria-hidden="true" className="text-ink-subtle">→</span>
+            <span className={better ? 'text-secondary-text' : 'text-danger-text'}>{to}</span>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

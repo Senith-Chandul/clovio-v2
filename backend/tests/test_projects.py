@@ -78,9 +78,51 @@ def test_project_list_counts_tasks(client, login):
         client.post(f"/api/projects/{project['id']}/tasks", json={"title": title, "status": status}, headers=owner)
     [summary] = client.get("/api/projects", headers=owner).json()
     assert (summary["tasks_total"], summary["tasks_done"], summary["role"]) == (2, 1, "owner")
+    assert (summary["members"], summary["member_count"], summary["overdue"], summary["next_milestone"]) == (["Ana Silva"], 1, 0, None)
+
+
+def test_project_list_shows_overdue_work_and_the_next_milestone(client, login):
+    owner = login("owner@example.com")
+    pid = new_project(client, owner, members=[{"email": "ravi@example.com", "name": "Ravi"}])["id"]
+    past = client.post(f"/api/projects/{pid}/milestones", json={"title": "Venue", "due_date": "2020-01-10"}, headers=owner).json()["id"]
+    later = client.post(f"/api/projects/{pid}/milestones", json={"title": "Guests", "due_date": "2030-01-10"}, headers=owner).json()["id"]
+    finished = client.post(f"/api/projects/{pid}/milestones", json={"title": "Brief", "due_date": "2019-01-10"}, headers=owner).json()["id"]
+    for title, milestone, status, due in (
+        ("dated by its milestone", past, "todo", None),
+        ("its own date has passed", later, "in_progress", "2020-02-01"),
+        ("done, so not overdue", past, "done", "2020-02-01"),
+        ("not due yet", later, "todo", None),
+        ("all done here", finished, "done", None),
+    ):
+        client.post(f"/api/projects/{pid}/tasks", json={"title": title, "milestone_id": milestone, "status": status, "due_date": due}, headers=owner)
+    [summary] = client.get("/api/projects", headers=owner).json()
+    assert summary["member_count"] == 2 and summary["overdue"] == 2
+    assert (summary["next_milestone"], summary["next_milestone_due"]) == ("Venue", "2020-01-10")
 
 
 def test_update_my_profile(client, login):
     me = login("me@example.com")
     res = client.patch("/api/me", json={"skills": ["Design", "design"], "weekly_hours": 12}, headers=me)
     assert res.json()["skills"] == ["design"] and res.json()["weekly_hours"] == 12
+
+
+def test_a_member_can_mute_a_project_and_leave_it(client, login):
+    owner, member = login("owner@example.com", "Olu Owner"), login("member@example.com", "Mia Member")
+    pid = client.post("/api/projects", json={"name": "Expo"}, headers=owner).json()["id"]
+    mia = client.post(f"/api/projects/{pid}/members", json={"email": "member@example.com"}, headers=owner).json()["user_id"]
+    client.patch(f"/api/projects/{pid}", json={"status": "active"}, headers=owner)
+
+    # Muted: nothing from this project, though it's still theirs to work in.
+    assert client.patch(f"/api/projects/{pid}/me", json={"muted": True}, headers=member).json()["muted"] is True
+    assert client.get(f"/api/projects/{pid}", headers=owner).json()["muted"] is False  # only for Mia
+    task = client.post(f"/api/projects/{pid}/tasks", json={"title": "Print badges", "assignee_id": mia}, headers=owner).json()
+    assert client.get("/api/notifications", headers=member).json()["unread"] == 0
+
+    # Leaving gives their open work back to the pool.
+    assert client.post(f"/api/projects/{pid}/leave", headers=member).status_code == 204
+    assert client.get(f"/api/projects/{pid}", headers=member).status_code in (403, 404)
+    left = next(t for t in client.get(f"/api/projects/{pid}/tasks", headers=owner).json() if t["id"] == task["id"])
+    assert left["assignee_id"] is None
+
+    # The only owner can't leave: someone has to own it.
+    assert client.post(f"/api/projects/{pid}/leave", headers=owner).status_code == 409

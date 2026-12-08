@@ -23,7 +23,7 @@ GOOGLE = "https://www.googleapis.com/calendar/v3"
 GRAPH = "https://graph.microsoft.com/v1.0"
 BUSY_DAYS = 42  # how far ahead calendars are read
 BUSY_TTL = timedelta(minutes=10)
-WORK_START, WORK_END = time(9), time(17)  # the working day busy time is counted in, and meetings are suggested in
+WORK_START, WORK_END = 9 * 60, 17 * 60  # minutes; the working day for people who haven't set their own (users.work_start)
 
 Interval = tuple[datetime, datetime]
 
@@ -135,13 +135,20 @@ def _merge(intervals: list[Interval]) -> list[Interval]:
     return merged
 
 
-def busy_hours_by_day(intervals: list[Interval], tz_name: str, today: date, days: int = BUSY_DAYS) -> tuple[float, ...]:
-    """Busy hours inside each day's working hours (local time), for day 0 = today onwards. Feeds the scheduler."""
+def _at(day: date, minute: int, tz) -> datetime:
+    """A local time on a day, as minutes after midnight (24:00 is the next midnight)."""
+    return datetime.combine(day, time(0), tz) + timedelta(minutes=minute)
+
+
+def busy_hours_by_day(intervals: list[Interval], tz_name: str, today: date, start: int = WORK_START, end: int = WORK_END,
+                      days: int = BUSY_DAYS) -> tuple[float, ...]:
+    """Busy hours inside each day's working hours (local time, minutes after midnight), for day 0 = today onwards.
+    Feeds the scheduler."""
     tz = zone(tz_name)
     hours = []
     for i in range(days):
         day = today + timedelta(days=i)
-        lo, hi = datetime.combine(day, WORK_START, tz), datetime.combine(day, WORK_END, tz)
+        lo, hi = _at(day, start, tz), _at(day, end, tz)
         seconds = sum(max(0.0, (min(end, hi) - max(start, lo)).total_seconds()) for start, end in intervals)
         hours.append(round(seconds / 3600, 2))
     return tuple(hours)
@@ -149,8 +156,8 @@ def busy_hours_by_day(intervals: list[Interval], tz_name: str, today: date, days
 
 def suggest(db: Session, organiser: User, attendees: list[User], minutes: int,
             now: datetime | None = None, count: int = 5, days: int = 14) -> tuple[list[datetime], list[str]]:
-    """The first times everyone with a connected calendar is free, within the organiser's working day on weekdays,
-    at most two a day. Also returns the names of people whose calendars couldn't be read."""
+    """The first times everyone with a connected calendar is free, within the organiser's working hours on their
+    working days, at most two a day. Also returns the names of people whose calendars couldn't be read."""
     now = now or datetime.now(UTC)
     everyone = {u.id: u for u in [organiser, *attendees]}
     taken: list[Interval] = []
@@ -170,10 +177,10 @@ def suggest(db: Session, organiser: User, attendees: list[User], minutes: int,
     per_day: dict[date, int] = defaultdict(int)
     for i in range(days):
         day = now.astimezone(tz).date() + timedelta(days=i)
-        if day.weekday() >= 5:
+        if day.weekday() not in organiser.work_days:
             continue
-        t = max(datetime.combine(day, WORK_START, tz), earliest.astimezone(tz))
-        end_of_day = datetime.combine(day, WORK_END, tz)
+        t = max(_at(day, organiser.work_start, tz), earliest.astimezone(tz))
+        end_of_day = _at(day, organiser.work_end, tz)
         while t + length <= end_of_day and per_day[day] < 2 and len(slots) < count:
             if any(start < t + length and t < end for start, end in taken):
                 t += step

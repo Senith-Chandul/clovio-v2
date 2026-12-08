@@ -8,11 +8,24 @@
     <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
     <script>
-      // Follow the system's light or dark appearance, before the first paint so nothing flashes.
+      // Apply this device's appearance (Settings, src/lib/appearance.ts) before the first paint, so nothing flashes.
+      // The theme follows the system unless a light or dark one was picked.
       (function () {
+        var root = document.documentElement;
+        var a = {};
+        try { a = JSON.parse(localStorage.getItem('clovio.appearance') || '{}') || {}; } catch (e) {}
+        root.setAttribute('data-appearance', a.theme === 'light' || a.theme === 'dark' ? a.theme : 'system');
+        if (a.reduceMotion) root.setAttribute('data-motion', 'reduce');
+        if (a.moreContrast) root.setAttribute('data-contrast', 'more');
         var q = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
-        var set = function () { document.documentElement.setAttribute('data-theme', q && q.matches ? 'dark' : 'light'); };
+        var set = function () {
+          var picked = root.getAttribute('data-appearance');
+          root.setAttribute('data-theme', picked === 'system' ? (q && q.matches ? 'dark' : 'light') : picked);
+        };
         set();
+        if (a.theme === 'light' || a.theme === 'dark') {
+          document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.content = a.theme === 'dark' ? '#0f172a' : '#f1f5f9'; });
+        }
         if (q && q.addEventListener) q.addEventListener('change', set);
         else if (q && q.addListener) q.addListener(set);
       })();

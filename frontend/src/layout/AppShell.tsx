@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { FolderKanban, ListChecks, LogOut, MessagesSquare, Settings, WifiOff } from 'lucide-react';
 import { signOut } from '../api/client';
@@ -6,6 +6,7 @@ import { useMe } from '../features/auth/useMe';
 import { useChats } from '../features/chat/queries';
 import { useProjects } from '../features/projects/queries';
 import { useMediaQuery, useOnline } from '../lib/media';
+import { pageRendered } from '../lib/motion';
 import { usePrefetch } from '../lib/prefetch';
 import ClovioMark from '../brand/ClovioMark';
 import Avatar from '../ui/Avatar';
@@ -27,6 +28,8 @@ interface AppShellProps {
   subtitle?: ReactNode;
   /** Header controls on the right: search, icon buttons, then the one primary action. */
   actions?: ReactNode;
+  /** The browser tab's title, when `title` isn't plain text (an editable project name). */
+  pageTitle?: string;
   children: ReactNode;
 }
 
@@ -43,15 +46,23 @@ function Brand() {
 
 /** The app frame. Desktop: a floating sidebar and a content column. Phones and tablets: a top bar with the bell,
  * and a tab bar at the bottom, in thumb reach. */
-export default function AppShell({ title, subtitle, actions, children }: AppShellProps) {
+export default function AppShell({ title, subtitle, actions, pageTitle, children }: AppShellProps) {
   const { data: me } = useMe();
   const { data: projects } = useProjects();
+  const current = projects?.filter((p) => p.status !== 'archived');
   const unread = useChats().data?.chats.reduce((sum, c) => sum + c.unread, 0) ?? 0;
   const desktop = useMediaQuery(DESKTOP);
   const online = useOnline();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const inProjects = pathname === '/' || pathname.startsWith('/projects');
   const prefetch = usePrefetch();
+  // Ends a page transition (lib/motion.ts) as soon as this page is on screen.
+  useLayoutEffect(pageRendered, [pathname, search]);
+  // "Lumen Home launch evening · Clovio" in the tab and history, so open tabs and Back can be told apart.
+  const tabTitle = pageTitle ?? (typeof title === 'string' ? title : '');
+  useEffect(() => {
+    document.title = tabTitle ? `${tabTitle} · Clovio` : 'Clovio';
+  }, [tabTitle]);
 
   return (
     <div className="clv-app">
@@ -70,10 +81,11 @@ export default function AppShell({ title, subtitle, actions, children }: AppShel
             ))}
           </nav>
 
-          {!!projects?.length && (
+          {/* Archived projects are put away: they stay under Projects but leave the sidebar. */}
+          {!!current?.length && (
             <nav className="clv-nav" aria-label="Your projects">
               <div className="clv-nav-label">Your projects</div>
-              {projects.map((p) => (
+              {current.map((p) => (
                 <NavLink key={p.id} to={`/projects/${p.id}`} className="clv-nav-item" {...prefetch(`/projects/${p.id}`)}>
                   <span className="clv-nav-dot" style={{ background: dot(p.id) }} />
                   <span className="flex-1 truncate">{p.name || 'Untitled project'}</span>

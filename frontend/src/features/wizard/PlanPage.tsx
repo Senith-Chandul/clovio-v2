@@ -6,6 +6,8 @@ import { api, errorMessage } from '../../api/client';
 import type { CountOut, Milestone, Project, ScheduleOut, Task } from '../../api/types';
 import AppShell from '../../layout/AppShell';
 import { fmtDate } from '../../lib/format';
+import { useArrivals } from '../../lib/motion';
+import { Skeleton } from '../../ui/Skeleton';
 import { keys } from '../projects/queries';
 
 type RowState = 'waiting' | 'working' | 'done' | 'failed';
@@ -38,6 +40,8 @@ export default function PlanPage() {
   const [summary, setSummary] = useState<ScheduleOut | null>(null);
   const [name, setName] = useState('');
   const started = useRef(false);
+  const card = useRef<HTMLElement>(null);
+  useArrivals(card, rows.length);
 
   const setRow = (milestoneId: string, change: Partial<Row>) =>
     setRows((all) => all.map((r) => (r.milestone.id === milestoneId ? { ...r, ...change } : r)));
@@ -101,7 +105,7 @@ export default function PlanPage() {
 
   return (
     <AppShell title={name ? `Planning ${name}` : 'Planning'} subtitle="Clovio splits the work into milestones and tasks, then assigns them.">
-      <section className="clv-card max-w-3xl gap-4" aria-live="polite">
+      <section ref={card} className="clv-card max-w-3xl gap-4" aria-live="polite">
         <div className="clv-assist-title">
           {phase === 'ready' ? <CheckCircle2 aria-hidden="true" className="text-secondary-text" /> : <Sparkles aria-hidden="true" className="text-secondary-text" />}
           {run.isError ? "The plan couldn't be finished" : PHASE_TEXT[phase]}
@@ -114,8 +118,20 @@ export default function PlanPage() {
           </div>
         )}
 
+        {/* While the milestones are drafted, their shape: the card never sits empty under a title. */}
+        {phase === 'outline' && !run.isError && (
+          <div role="status" aria-label="Drafting the milestones">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="clv-row">
+                <Skeleton className="h-4 w-4 rounded-full" />
+                <div className="flex flex-1 flex-col gap-1.5"><Skeleton className={`h-3.5 ${['w-3/5', 'w-1/2', 'w-2/5', 'w-1/3'][i]}`} /><Skeleton className="h-3 w-28" /></div>
+              </div>
+            ))}
+          </div>
+        )}
+
         {rows.map((r) => (
-          <div key={r.milestone.id} className="clv-row flex-wrap">
+          <div key={r.milestone.id} data-arrive={r.milestone.id} className="clv-row flex-wrap">
             {r.state === 'working' || r.state === 'waiting' ? (
               <LoaderCircle aria-hidden="true" className={`h-4 w-4 text-ink-subtle ${r.state === 'working' ? 'animate-spin' : ''}`} />
             ) : r.state === 'done' ? (
@@ -143,12 +159,12 @@ export default function PlanPage() {
         {phase === 'ready' && summary && (
           <div className="flex flex-col gap-3 border-t border-line pt-4">
             <p className="text-[13px] text-ink-muted">
-              {total} tasks across {rows.length} milestones.
+              {total} {total === 1 ? 'task' : 'tasks'} across {rows.length} {rows.length === 1 ? 'milestone' : 'milestones'}.
               {summary.predicted_finish && ` Predicted finish: ${fmtDate(summary.predicted_finish)}.`}
               {summary.at_risk > 0 && ` ${summary.at_risk} ${summary.at_risk === 1 ? 'task is' : 'tasks are'} at risk of missing their date.`}
               {failed.length > 0 && ` ${failed.length} ${failed.length === 1 ? "milestone still needs" : 'milestones still need'} tasks.`}
             </p>
-            <Link to={`/projects/${id}`} className="clv-btn clv-btn-primary self-start">Review the plan</Link>
+            <Link to={`/projects/${id}?view=list`} className="clv-btn clv-btn-primary self-start">Review the plan</Link>
           </div>
         )}
       </section>

@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
@@ -10,8 +11,8 @@ from app.core.security import get_current_user
 from app.models import (
     Conversation, ConversationKind, Milestone, Notification, Project, ProjectMember, ProjectStatus, Role, Task, TaskStatus, User,
 )
-from app.schemas import MemberIn, MemberOut, MemberPatch, MilestoneOut, ProjectIn, ProjectOut, ProjectPatch, ProjectSummary
-from app.services.tasks import update_task
+from app.schemas import MemberIn, MemberOut, MemberPatch, MilestoneOut, MyMembershipPatch, ProjectIn, ProjectOut, ProjectPatch, ProjectSummary
+from app.services import members, notify
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -23,7 +24,7 @@ def _member_out(member: ProjectMember, user: User) -> MemberOut:
     )
 
 
-def _project_out(db: Session, project: Project, role: Role) -> ProjectOut:
+def _project_out(db: Session, project: Project, role: Role, muted: bool = False) -> ProjectOut:
     rows = db.execute(
         select(ProjectMember, User).join(User, User.id == ProjectMember.user_id)
         .where(ProjectMember.project_id == project.id).order_by(ProjectMember.joined_at)
@@ -31,38 +32,10 @@ def _project_out(db: Session, project: Project, role: Role) -> ProjectOut:
     milestones = db.scalars(select(Milestone).where(Milestone.project_id == project.id).order_by(Milestone.position)).all()
     return ProjectOut(
         id=project.id, name=project.name, brief=project.brief, status=project.status, deadline=project.deadline,
-        created_at=project.created_at, role=role,
+        created_at=project.created_at, role=role, muted=muted,
         members=[_member_out(m, u) for m, u in rows],
         milestones=[MilestoneOut.model_validate(m) for m in milestones],
     )
-
-
-def _set_invitee_details(user: User, body: MemberIn | MemberPatch) -> None:
-    """Managers fill in name, skills and hours for people who haven't signed in; after that, it's their profile."""
-    for field in ("name", "skills", "weekly_hours"):
-        value = getattr(body, field)
-        if value is not None:
-            if user.last_login_at is not None:
-                raise HTTPException(status.HTTP_403_FORBIDDEN, f"{user.name} has signed in, so they keep their own profile up to date.")
-            setattr(user, field, value)
-
-
-def _add_member(db: Session, project_id: uuid.UUID, body: MemberIn) -> tuple[ProjectMember, User]:
-    email = body.email.lower()
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None:
-        # An invite: a user row they claim when they first sign in with this email (verified by Google or Microsoft).
-        user = User(email=email, name=body.name or email.split("@")[0])
-        db.add(user)
-    if user.last_login_at is None:
-        _set_invitee_details(user, body)
-    db.flush()
-    if db.get(ProjectMember, (project_id, user.id)) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"{email} is already in this project.")
-    member = ProjectMember(project_id=project_id, user_id=user.id, role=body.role)
-    db.add(member)
-    db.flush()
-    return member, user
 
 
 @router.get("/projects", response_model=list[ProjectSummary])
@@ -75,8 +48,36 @@ def list_projects(user: User = Depends(get_current_user), db: Session = Depends(
         .group_by(Project.id, ProjectMember.role)
         .order_by(Project.created_at.desc())
     ).all()
+    ids = [p.id for p, *_ in rows]
+    today = date.today()
+    names: dict[uuid.UUID, list[str]] = {}
+    for pid, name in db.execute(
+        select(ProjectMember.project_id, User.name).join(User, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id.in_(ids)).order_by(ProjectMember.joined_at)
+    ):
+        names.setdefault(pid, []).append(name)
+    # A task without its own date is due with its milestone.
+    due = func.coalesce(Task.due_date, Milestone.due_date)
+    overdue = dict(db.execute(
+        select(Task.project_id, func.count(Task.id)).outerjoin(Milestone, Milestone.id == Task.milestone_id)
+        .where(Task.project_id.in_(ids), Task.status != TaskStatus.done, due < today).group_by(Task.project_id)
+    ).all())
+    # The next milestone is the earliest-dated one that still has open work.
+    upcoming: dict[uuid.UUID, Milestone] = {}
+    for m in db.scalars(
+        select(Milestone).where(
+            Milestone.project_id.in_(ids), Milestone.due_date.is_not(None),
+            select(Task.id).where(Task.milestone_id == Milestone.id, Task.status != TaskStatus.done).exists(),
+        ).order_by(Milestone.due_date)
+    ):
+        upcoming.setdefault(m.project_id, m)
     return [
-        ProjectSummary(id=p.id, name=p.name, status=p.status, deadline=p.deadline, role=role, tasks_total=total, tasks_done=finished)
+        ProjectSummary(
+            id=p.id, name=p.name, status=p.status, deadline=p.deadline, role=role, tasks_total=total, tasks_done=finished,
+            members=names.get(p.id, [])[:5], member_count=len(names.get(p.id, [])), overdue=overdue.get(p.id, 0),
+            next_milestone=upcoming[p.id].title if p.id in upcoming else None,
+            next_milestone_due=upcoming[p.id].due_date if p.id in upcoming else None,
+        )
         for p, role, total, finished in rows
     ]
 
@@ -93,14 +94,14 @@ def create_project(body: ProjectIn, user: User = Depends(get_current_user), db: 
     for member in body.members:
         if member.email.lower() not in seen:
             seen.add(member.email.lower())
-            _add_member(db, project.id, member)
+            members.add_unchecked(db, project.id, member)
     db.commit()
     return _project_out(db, project, Role.owner)
 
 
 @router.get("/projects/{project_id}", response_model=ProjectOut)
 def get_project(member: ProjectMember = Depends(project_member), db: Session = Depends(get_db)):
-    return _project_out(db, db.get(Project, member.project_id), member.role)
+    return _project_out(db, db.get(Project, member.project_id), member.role, member.muted)
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectOut)
@@ -119,11 +120,11 @@ def update_project(body: ProjectPatch, member: ProjectMember = Depends(project_m
             ).group_by(Task.assignee_id)
         )
         for user_id, n in counts:
-            if user_id != member.user_id:
+            if user_id != member.user_id and notify.wants(db, user_id, project.id, "started"):
                 db.add(Notification(user_id=user_id, project_id=project.id, kind="started",
                                     text=f"{project.name} has started. You have {n} task{'s' if n != 1 else ''}."))
     db.commit()
-    return _project_out(db, project, member.role)
+    return _project_out(db, project, member.role, member.muted)
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -137,49 +138,43 @@ def delete_project(member: ProjectMember = Depends(project_member), db: Session 
 
 @router.post("/projects/{project_id}/members", response_model=MemberOut, status_code=status.HTTP_201_CREATED)
 def add_member(body: MemberIn, member: ProjectMember = Depends(project_manager), db: Session = Depends(get_db)):
-    if body.role == Role.owner and member.role != Role.owner:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only owners can add another owner.")
-    added, user = _add_member(db, member.project_id, body)
+    added, user = members.add(db, member, body)
     db.commit()
     return _member_out(added, user)
-
-
-def _owner_count(db: Session, project_id: uuid.UUID) -> int:
-    return db.scalar(select(func.count()).where(ProjectMember.project_id == project_id, ProjectMember.role == Role.owner))
 
 
 @router.patch("/projects/{project_id}/members/{user_id}", response_model=MemberOut)
 def update_member(
     user_id: uuid.UUID, body: MemberPatch, member: ProjectMember = Depends(project_manager), db: Session = Depends(get_db)
 ):
-    target = db.get(ProjectMember, (member.project_id, user_id))
-    if target is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "That person isn't in this project.")
-    if body.role is not None and body.role != target.role:
-        if Role.owner in (body.role, target.role) and member.role != Role.owner:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only owners can make or unmake an owner.")
-        if target.role == Role.owner and _owner_count(db, member.project_id) == 1:
-            raise HTTPException(status.HTTP_409_CONFLICT, "A project needs at least one owner.")
-        target.role = body.role
+    target = members.target(db, member.project_id, user_id)
+    if body.role is not None:
+        members.set_role(db, member, target, body.role)
     user = db.get(User, user_id)
-    _set_invitee_details(user, body)
+    members.set_invitee_details(user, body)
     db.commit()
     return _member_out(target, user)
 
 
 @router.delete("/projects/{project_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_member(user_id: uuid.UUID, member: ProjectMember = Depends(project_manager), db: Session = Depends(get_db)):
-    target = db.get(ProjectMember, (member.project_id, user_id))
-    if target is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "That person isn't in this project.")
-    if target.role == Role.owner and (member.role != Role.owner or _owner_count(db, member.project_id) == 1):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Owners can only be removed by another owner, and a project needs one.")
-    # Their unfinished work goes back to the pool (through the write path, so the history shows why).
-    open_tasks = db.scalars(
-        select(Task).where(Task.project_id == member.project_id, Task.assignee_id == user_id, Task.status != TaskStatus.done)
-    ).all()
-    for task in open_tasks:
-        update_task(db, task, member.user_id, {"assignee_id": None})
-    db.delete(target)
+    members.remove(db, member, members.target(db, member.project_id, user_id))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/projects/{project_id}/me", response_model=ProjectOut)
+def update_my_membership(body: MyMembershipPatch, member: ProjectMember = Depends(project_member), db: Session = Depends(get_db)):
+    member.muted = body.muted
+    db.commit()
+    return _project_out(db, db.get(Project, member.project_id), member.role, member.muted)
+
+
+@router.post("/projects/{project_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
+def leave_project(member: ProjectMember = Depends(project_member), db: Session = Depends(get_db)):
+    if member.role == Role.owner and members.owner_count(db, member.project_id) == 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You're its only owner. Make someone else an owner first, or delete the project.")
+    members.release(db, member.project_id, member.user_id, member.user_id)
+    db.delete(member)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

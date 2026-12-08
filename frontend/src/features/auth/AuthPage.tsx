@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import AuthLayout from '../../brand/AuthLayout';
 import { API_URL, api, errorMessage, getToken, signIn } from '../../api/client';
+import ProviderMark from '../../brand/ProviderMark';
 import type { AuthOptions, Token } from '../../api/types';
 
 const linkClass = 'font-semibold text-primary hover:text-primary-strong';
@@ -19,6 +20,9 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const options = useQuery({
     queryKey: ['auth-options'],
     queryFn: () => api.get<AuthOptions>('/api/auth/options').then((r) => r.data),
+    // Without the server there's no telling which ways to sign in exist: keep asking until it answers.
+    refetchInterval: (query) => (query.state.status === 'error' ? 5000 : false),
+    retry: false, // say so at once rather than after three silent retries
   });
   const submit = useMutation({
     mutationFn: () =>
@@ -28,6 +32,9 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     onSuccess: (res) => signIn(res.data.access_token),
   });
 
+  useEffect(() => {
+    document.title = `${isSignup ? 'Create account' : 'Sign in'} · Clovio`;
+  }, [isSignup]);
   if (getToken()) return <Navigate to="/" replace />;
 
   const onSubmit = (e: FormEvent) => {
@@ -44,6 +51,8 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       <p className="mb-8 mt-1 text-[13px] text-ink-muted">
         {isSignup ? (
           <>Already have an account? <Link to="/login" className={linkClass}>Sign in</Link></>
+        ) : options.isPending || options.isError ? (
+          ' ' // the right line follows in a moment; a guess would flash the wrong one
         ) : providers.length ? (
           'Use the account your invite was sent to. Signing in also connects your calendar.'
         ) : options.data?.password_signup ? (
@@ -53,11 +62,18 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
         )}
       </p>
 
+      {options.isError && (
+        <p role="status" className="clv-offline mb-6">
+          <LoaderCircle aria-hidden="true" className="h-4 w-4 flex-none animate-spin" />
+          Clovio can't reach its server, so signing in has to wait. It's trying again every few seconds.
+        </p>
+      )}
       {!isSignup && oauthError && <p role="alert" className="mb-4 text-sm text-danger-text">{oauthError}</p>}
       {!isSignup && providers.length > 0 && (
         <div className="mb-6 space-y-3">
           {providers.map((p) => (
             <a key={p} href={`${API_URL}/api/auth/${p}/start?next=/`} className="clv-btn clv-btn-secondary w-full bg-ground">
+              <ProviderMark provider={p} />
               Continue with {p === 'google' ? 'Google' : 'Microsoft'}
             </a>
           ))}

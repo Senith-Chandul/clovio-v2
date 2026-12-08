@@ -88,9 +88,9 @@ def questions(db: Session, project: Project) -> list[str]:
     prompt = f"""Brief:
 {project.brief or "(no brief yet)"}
 
-Today: {date.today()}. Deadline: {project.deadline or "not set"}. Team: {len(team)} people.
+Today: {date.today():%A %d %B %Y}. Deadline (for an event, the event day itself): {f"{project.deadline:%A %d %B %Y}" if project.deadline else "not set"}. Team: {len(team)} people.
 
-Ask at most 3 short questions whose answers would change the plan the most, such as scale, what is already done or booked, or hard constraints. Don't ask anything the brief already answers. If the brief is clear enough, ask none.
+Ask at most 3 short questions whose answers would change the plan the most, such as scale, what is already done or booked, or hard constraints. Don't ask anything the brief or the details above already answer: when the deadline is set, the date is known. If the brief is clear enough, ask none.
 Reply as {{"questions": ["..."]}}."""
     db.commit()
     answer = complete_json(SYSTEM, prompt, AIQuestions)

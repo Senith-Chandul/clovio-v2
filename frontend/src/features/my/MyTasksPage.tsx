@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2 } from 'lucide-react';
+import { useState } from 'react';
+import { Check, CheckCircle2 } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { MyTask, TaskStatus } from '../../api/types';
 import AppShell from '../../layout/AppShell';
@@ -8,9 +9,12 @@ import { STATUS_LABEL, fmtDate } from '../../lib/format';
 import { SkeletonCards } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import { q } from '../../api/queries';
+import { reducedMotion } from '../../lib/motion';
 import { usePrefetch } from '../../lib/prefetch';
 import AssistBar from '../assist/AssistBar';
 import { StatusSelect } from '../project/fields';
+
+const NBSP = ' '; // keeps "3 h" and "Fri 4 Dec" from breaking across lines
 
 const isoDay = (offset = 0) => {
   const d = new Date();
@@ -47,6 +51,46 @@ export default function MyTasksPage() {
       { onSuccess: () => toast(`Marked ${STATUS_LABEL[status].toLowerCase()}`, { undo: () => update.mutate({ id: task.id, status: task.status }) }) },
     );
 
+  // Ticking a task off: the circle fills, the row folds away, then it's saved (with Undo). Rows stay folded until
+  // the refreshed list no longer has them, so nothing jumps back in between.
+  const [finishing, setFinishing] = useState<Set<string>>(new Set());
+  const finish = (task: MyTask) => {
+    setFinishing((s) => new Set(s).add(task.id));
+    window.setTimeout(
+      () =>
+        update.mutate(
+          { id: task.id, status: 'done' },
+          {
+            onSuccess: () =>
+              toast('Marked done', {
+                undo: () => {
+                  setFinishing((s) => {
+                    const next = new Set(s);
+                    next.delete(task.id);
+                    return next;
+                  });
+                  update.mutate({ id: task.id, status: task.status });
+                },
+              }),
+            onError: () => setFinishing((s) => {
+              const next = new Set(s);
+              next.delete(task.id);
+              return next;
+            }),
+          },
+        ),
+      reducedMotion() ? 0 : 650,
+    );
+  };
+
+  // Forget a ticked task once the list no longer has it, so if it ever comes back it shows.
+  const [seen, setSeen] = useState(tasks.data);
+  if (seen !== tasks.data) {
+    setSeen(tasks.data);
+    const ids = new Set(tasks.data?.map((t) => t.id));
+    if ([...finishing].some((id) => !ids.has(id))) setFinishing(new Set([...finishing].filter((id) => ids.has(id))));
+  }
+
   const today = isoDay();
   const weekEnd = isoDay(7);
   const all = tasks.data ?? [];
@@ -75,16 +119,24 @@ export default function MyTasksPage() {
           <section key={label} className="clv-card gap-0">
             <h2 className={`pb-2 text-[14px] font-bold ${label === 'Overdue' ? 'text-danger-text' : ''}`}>{label} · {group.length}</h2>
             {group.map((t) => (
-              <div key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-3">
-                <div className="min-w-0 flex-[1_1_12rem]">
-                  <Link to={`/projects/${t.project_id}?task=${t.id}`} {...prefetch(`/projects/${t.project_id}`)} className="text-[14px] font-semibold hover:text-primary">{t.title}</Link>
+              <div key={t.id} className="clv-collapse" data-gone={finishing.has(t.id) || undefined}>
+              <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 border-t border-line py-3">
+                <button type="button" className="clv-check" aria-pressed={finishing.has(t.id)} aria-label={`Mark ${t.title} done`} disabled={finishing.has(t.id)} onClick={() => finish(t)}>
+                  <Check aria-hidden="true" />
+                </button>
+                <div className="min-w-0 flex-1 leading-snug">
+                  <Link to={`/projects/${t.project_id}?task=${t.id}`} {...prefetch(`/projects/${t.project_id}`)} className={`text-[14px] font-semibold line-through transition-[color,text-decoration-color] duration-300 hover:text-primary ${finishing.has(t.id) ? 'text-ink-subtle decoration-ink-subtle' : 'decoration-transparent'}`}>{t.title}</Link>
                   <div className="text-[12px] text-ink-muted">
                     {t.project_name}
-                    {t.due && ` · due ${fmtDate(t.due)}`}
-                    {t.estimate_hours ? ` · ${t.estimate_hours} h` : ''}
+                    {t.due && ` · due${NBSP}${fmtDate(t.due).replaceAll(' ', NBSP)}`}
+                    {t.estimate_hours ? ` · ${t.estimate_hours}${NBSP}h` : ''}
                   </div>
                 </div>
-                <StatusSelect label={`Status of ${t.title}`} value={t.status} onChange={(s) => setStatus(t, s)} />
+                {/* Under the title on the narrowest phones, where beside it the title wrapped to four lines. */}
+                <div className="max-[399px]:col-start-2 max-[399px]:justify-self-start">
+                  <StatusSelect label={`Status of ${t.title}`} value={t.status} onChange={(s) => setStatus(t, s)} />
+                </div>
+              </div>
               </div>
             ))}
           </section>

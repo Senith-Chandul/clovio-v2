@@ -32,6 +32,8 @@ class Person:
     weekly_hours: float
     booked: float = 0.0  # open hours already assigned in other projects, worked first
     busy: tuple[float, ...] = ()  # calendar hours taken in each working day, from today; unknown days count as free
+    work_days: frozenset[int] = frozenset(range(7))  # weekdays they work, 0 = Monday
+    day_hours: float = DAILY_CAP  # the length of their working day, which their calendar's busy time comes out of
 
 
 @dataclass(frozen=True)
@@ -50,8 +52,9 @@ class Slot:
     assignee: uuid.UUID | None
     finish: date | None  # None: no person, or it doesn't fit within the horizon
     at_risk: bool
-    note: str
+    note: str  # the reason with its dates, for the rebalance preview
     start: date | None = None  # the first day work on it is planned
+    reason: str = ""  # just why this person (stored on the task; dates there would go stale as the forecast moves)
 
 
 def _fmt(day: date) -> str:
@@ -63,12 +66,20 @@ def _join(words) -> str:
 
 
 class _Time:
-    """One person's free hours: their weekly hours to spend in each 7-day block from today, at most DAILY_CAP a day
-    less what their calendar has booked that day. A budget, not an even spread: 10 hours a week can all go on Monday,
-    unless Monday is full of meetings."""
+    """One person's free hours: their weekly hours to spend in each 7-day block from today, only on the days they
+    work, at most DAILY_CAP a day and no more than their working day less what their calendar has booked. A budget,
+    not an even spread: 10 hours a week can all go on Monday, unless Monday is full of meetings."""
 
-    def __init__(self, weekly: float, horizon: int, busy: tuple[float, ...] = ()):
-        self.day = [max(0.0, min(DAILY_CAP, weekly, DAILY_CAP - (busy[i] if i < len(busy) else 0.0))) for i in range(horizon)]
+    def __init__(self, person: Person, horizon: int, first_weekday: int = 0):
+        busy, weekly = person.busy, person.weekly_hours
+
+        def free(i: int) -> float:
+            if (first_weekday + i) % 7 not in person.work_days:
+                return 0.0
+            taken = busy[i] if i < len(busy) else 0.0
+            return max(0.0, min(DAILY_CAP, weekly, person.day_hours - taken))
+
+        self.day = [free(i) for i in range(horizon)]
         self.week = [weekly] * (horizon // 7 + 1)
 
     def fill(self, start: int, hours: float) -> tuple[int | None, list[tuple[int, float]]]:
@@ -146,7 +157,7 @@ def plan(jobs: list[Job], people: list[Person], today: date, horizon_days: int =
     For a movable job the candidates are the people with the best skill match; if none of them can make the due
     date, someone with a weaker match who can is preferred. Among equals, whoever finishes first gets it.
     """
-    time = {person.id: _Time(person.weekly_hours, horizon_days, person.busy) for person in people}
+    time = {person.id: _Time(person, horizon_days, today.weekday()) for person in people}
     for person in people:
         time[person.id].book(time[person.id].fill(0, person.booked)[1])
     booked = {person.id: person.booked for person in people}
@@ -203,13 +214,13 @@ def plan(jobs: list[Job], people: list[Person], today: date, horizon_days: int =
         note = f"{why} · finishes {_fmt(finish)}" if finish else f"{why} · doesn't fit in the next {horizon_days} days"
         if finish and at_risk:
             note += f" · at risk: due {_fmt(job.due)}"
-        slots[job.id] = Slot(person.id, finish, at_risk, note, today + timedelta(days=takes[0][0]) if takes else None)
+        slots[job.id] = Slot(person.id, finish, at_risk, note, today + timedelta(days=takes[0][0]) if takes else None, why)
     return slots
 
 
-def free_hours(person: Person, days: int) -> float:
+def free_hours(person: Person, days: int, today: date | None = None) -> float:
     """Hours a person can still give over the next `days` days (today included), after their other projects."""
-    time = _Time(person.weekly_hours, max(days, 0), person.busy)
+    time = _Time(person, max(days, 0), (today or date.today()).weekday())
     time.book(time.fill(0, person.booked)[1])
     return sum(used for _, used in time.fill(0, math.inf)[1])
 
@@ -226,8 +237,6 @@ def people(db: Session, project_id: uuid.UUID) -> list[Person]:
             .group_by(Task.assignee_id)
         ).all()
     )
-    # shortcut: a "week" is each 7-day block from today and any day can be worked, weekends included; skip
-    # weekends if the client's people only work weekdays.
     today = date.today()
     # One query for who has a calendar, so people without one cost nothing (each lookup is a round trip to the database).
     connected = set(
@@ -240,8 +249,9 @@ def people(db: Session, project_id: uuid.UUID) -> list[Person]:
     out = []
     for u in users:
         times = calendars.busy(db, u) if u.id in connected else None  # None: every day counts as free
-        busy = calendars.busy_hours_by_day(times, u.timezone, today) if times else ()
-        out.append(Person(u.id, u.name, frozenset(u.skills), u.weekly_hours, float(elsewhere.get(u.id) or 0), busy))
+        busy = calendars.busy_hours_by_day(times, u.timezone, today, u.work_start, u.work_end) if times else ()
+        out.append(Person(u.id, u.name, frozenset(u.skills), u.weekly_hours, float(elsewhere.get(u.id) or 0), busy,
+                          frozenset(u.work_days), (u.work_end - u.work_start) / 60))
     return out
 
 

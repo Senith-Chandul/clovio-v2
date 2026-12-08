@@ -1,18 +1,18 @@
 import { Link } from 'react-router';
-import { usePrefetch } from '../../lib/prefetch';
-import { Skeleton } from '../../ui/Skeleton';
-import { FolderKanban, Plus } from 'lucide-react';
+import { AlertTriangle, Flag, FolderKanban, Plus } from 'lucide-react';
 import { errorMessage } from '../../api/client';
 import type { ProjectSummary } from '../../api/types';
 import AppShell from '../../layout/AppShell';
 import { ROLE_LABEL, fmtDate } from '../../lib/format';
-import Ring from '../../ui/Ring';
+import { usePrefetch } from '../../lib/prefetch';
+import Avatar from '../../ui/Avatar';
+import { Skeleton } from '../../ui/Skeleton';
 import { useProjects } from './queries';
 
-const STATUS_CHIP: Record<ProjectSummary['status'], [string, string]> = {
+const STATUS: Record<ProjectSummary['status'], [string, string] | null> = {
   planning: ['Draft plan', 'clv-chip clv-chip-warn'],
-  active: ['Active', 'clv-chip clv-chip-good'],
-  done: ['Done', 'clv-chip'],
+  active: null, // the usual case needs no label
+  done: ['Done', 'clv-chip clv-chip-good'],
   archived: ['Archived', 'clv-chip clv-chip-quiet'],
 };
 
@@ -22,16 +22,96 @@ const newProject = (
   </Link>
 );
 
+/** Whole days from today to an ISO date, in the viewer's own time zone. */
+const daysUntil = (iso: string) => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(`${iso}T00:00:00`).getTime() - today.getTime()) / 86_400_000);
+};
+
+/** The countdown on the right of a project: what an event organiser checks first. */
+function Countdown({ project }: { project: ProjectSummary }) {
+  if (project.status === 'done' || project.status === 'archived' || !project.deadline) {
+    return <div className="clv-countdown"><span className="clv-countdown-label">{project.deadline ? `Due ${fmtDate(project.deadline)}` : 'No deadline'}</span></div>;
+  }
+  const days = daysUntil(project.deadline);
+  const late = days < 0;
+  return (
+    <div className="clv-countdown" data-tone={late ? 'bad' : days <= 7 ? 'soon' : undefined}>
+      <span className="clv-countdown-number">{days === 0 ? 'Today' : Math.abs(days)}</span>
+      <span className="clv-countdown-label">
+        {days === 0 ? `due ${fmtDate(project.deadline)}` : late ? `${Math.abs(days) === 1 ? 'day' : 'days'} late` : `${days === 1 ? 'day' : 'days'} to ${fmtDate(project.deadline)}`}
+      </span>
+    </div>
+  );
+}
+
+function ProjectRow({ project: p }: { project: ProjectSummary }) {
+  const prefetch = usePrefetch();
+  const percent = p.tasks_total ? Math.round((p.tasks_done / p.tasks_total) * 100) : 0;
+  const status = STATUS[p.status];
+  const extra = (p.member_count ?? 0) - (p.members?.length ?? 0);
+  return (
+    <Link to={`/projects/${p.id}`} className="clv-card clv-project" {...prefetch(`/projects/${p.id}`)}>
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="clv-project-name">{p.name || 'Untitled project'}</h2>
+            {status && <span className={status[1]}>{status[0]}</span>}
+          </div>
+          <p className="clv-card-sub">
+            {ROLE_LABEL[p.role]} · {p.member_count ?? 1} {p.member_count === 1 ? 'person' : 'people'}
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-baseline justify-between gap-3 text-[12px]">
+            <span className="text-ink-muted">{p.tasks_total ? `${p.tasks_done} of ${p.tasks_total} tasks done` : 'No tasks yet'}</span>
+            <span className="font-semibold tabular-nums">{percent}%</span>
+          </div>
+          <div className="clv-progress" role="progressbar" aria-label="Tasks done" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <span style={{ width: `${percent}%` }} />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px]">
+          {!!p.members?.length && (
+            <span className="clv-avatar-stack" aria-label={`${p.member_count} people`}>
+              {p.members.map((name) => <Avatar key={name} name={name} size="sm" />)}
+              {extra > 0 && <span className="clv-avatar clv-avatar-sm bg-ground text-ink-muted">+{extra}</span>}
+            </span>
+          )}
+          {p.next_milestone && (
+            <span className="flex min-w-0 items-center gap-1.5 text-ink-muted">
+              <Flag aria-hidden="true" className="h-3.5 w-3.5 flex-none" />
+              <span className="truncate">
+                Next: <span className="font-semibold text-ink">{p.next_milestone}</span>
+                {p.next_milestone_due && (daysUntil(p.next_milestone_due) < 0 ? `, was due ${fmtDate(p.next_milestone_due)}` : `, ${fmtDate(p.next_milestone_due)}`)}
+              </span>
+            </span>
+          )}
+          {!!p.overdue && (
+            <span className="clv-chip clv-chip-bad">
+              <AlertTriangle aria-hidden="true" /> {p.overdue} overdue
+            </span>
+          )}
+        </div>
+      </div>
+      <Countdown project={p} />
+    </Link>
+  );
+}
+
 export default function ProjectsPage() {
   const projects = useProjects();
-  const prefetch = usePrefetch();
+  const sorted = projects.data ?? [];
 
   return (
-    <AppShell title="Projects" subtitle="Everything you're working on" actions={newProject}>
+    <AppShell title="Projects" subtitle="Everything you're working on, soonest first" actions={newProject}>
       {projects.isError && <p className="text-sm text-danger-text">{errorMessage(projects.error, "Couldn't load your projects.")}</p>}
       {projects.isPending && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Loading your projects">
-          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-[var(--radius-2xl)]" />)}
+        <div className="flex flex-col gap-3" role="status" aria-label="Loading your projects">
+          {[0, 1].map((i) => <Skeleton key={i} className="h-44 w-full rounded-[var(--radius-xl)]" />)}
         </div>
       )}
       {projects.data?.length === 0 && (
@@ -44,27 +124,9 @@ export default function ProjectsPage() {
           {newProject}
         </section>
       )}
-      {!!projects.data?.length && (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {projects.data.map((p) => {
-            const [label, chip] = STATUS_CHIP[p.status];
-            const percent = p.tasks_total ? (p.tasks_done / p.tasks_total) * 100 : 0;
-            return (
-              <Link key={p.id} to={`/projects/${p.id}`} className="clv-card hover:shadow-float" {...prefetch(`/projects/${p.id}`)}>
-                <div className="clv-card-head">
-                  <div className="min-w-0">
-                    <h2 className="clv-card-title truncate">{p.name || 'Untitled project'}</h2>
-                    <p className="clv-card-sub">{p.deadline ? `Due ${fmtDate(p.deadline)}` : 'No deadline'} · {ROLE_LABEL[p.role]}</p>
-                  </div>
-                  <Ring percent={percent} label={`${Math.round(percent)}% of tasks done`} />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <span className={chip}>{label}</span>
-                  <span className="clv-chip">{p.tasks_done} of {p.tasks_total} tasks done</span>
-                </div>
-              </Link>
-            );
-          })}
+      {sorted.length > 0 && (
+        <div className="flex flex-col gap-3">
+          {sorted.map((p) => <ProjectRow key={p.id} project={p} />)}
         </div>
       )}
     </AppShell>

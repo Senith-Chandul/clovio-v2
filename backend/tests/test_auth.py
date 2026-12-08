@@ -67,3 +67,23 @@ def test_signup_can_be_turned_off(client, monkeypatch):
     monkeypatch.setattr(settings, "ALLOW_SIGNUP", False)
     assert client.get("/api/auth/options").json()["password_signup"] is False
     assert signup(client).status_code == 403
+
+
+def test_working_time_settings_are_checked(client, login):
+    me = login("ana@example.com")
+    saved = client.patch("/api/me", json={"work_days": [4, 0, 2, 0], "work_start": 480, "work_end": 960}, headers=me).json()
+    assert (saved["work_days"], saved["work_start"], saved["work_end"]) == ([0, 2, 4], 480, 960)
+    assert client.patch("/api/me", json={"work_days": []}, headers=me).status_code == 422
+    assert client.patch("/api/me", json={"work_start": 1000}, headers=me).status_code == 422  # after the 16:00 end
+    assert client.patch("/api/me", json={"work_end": 1000}, headers=me).status_code == 422  # not on a quarter hour
+    assert client.patch("/api/me", json={"work_days": [7]}, headers=me).status_code == 422
+
+
+def test_signing_out_everywhere_turns_down_every_token(client, login):
+    me = login("ana@example.com")
+    other = {"Authorization": f"Bearer {client.post('/api/auth/login', json={'email': 'ana@example.com', 'password': 'correct-horse'}).json()['access_token']}"}
+    assert client.post("/api/me/sign-out-everywhere", headers=me).status_code == 204
+    assert client.get("/api/me", headers=me).status_code == 401
+    assert client.get("/api/me", headers=other).status_code == 401
+    fresh = {"Authorization": f"Bearer {client.post('/api/auth/login', json={'email': 'ana@example.com', 'password': 'correct-horse'}).json()['access_token']}"}
+    assert client.get("/api/me", headers=fresh).status_code == 200

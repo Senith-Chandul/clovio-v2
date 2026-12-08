@@ -1,12 +1,13 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Trash2, X } from 'lucide-react';
+import { Flag, Plus, Trash2, X } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { Project, Task, TaskEvent } from '../../api/types';
-import { STATUS_LABEL, fmtDate, splitSkills } from '../../lib/format';
+import { STATUS_LABEL, fmtAgo, fmtDate, splitSkills } from '../../lib/format';
 import { useArrivals, useDismiss, useModal, useSwipeDown } from '../../lib/motion';
 import { DateField, EditableText, HoursField } from '../../ui/Editable';
+import Menu from '../../ui/Menu';
 import { toast } from '../../ui/toast';
 import { keys, useTaskActions, useTaskEvents } from '../projects/queries';
 import { MemberSelect, StatusSelect } from './fields';
@@ -16,9 +17,9 @@ const FIELD_LABEL: Record<string, string> = {
   required_skills: 'the skills', milestone_id: 'the milestone', position: 'the order', depends_on: 'what it waits on',
 };
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className={`flex min-w-0 flex-col gap-1 ${wide ? 'col-span-2' : ''}`}>
       <span className="text-[12px] font-semibold text-ink-muted">{label}</span>
       {children}
     </div>
@@ -55,6 +56,7 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
   const names = new Map(project.members.map((m) => [m.user_id, m.name]));
   const others = tasks.filter((t) => t.id !== task.id && !task.depends_on.includes(t.id));
   const change = actions.change.bind(null, task);
+  const due = task.due_date ?? project.milestones.find((m) => m.id === task.milestone_id)?.due_date;
 
   const { closing, dismiss } = useDismiss(onClose);
   const panelRef = useRef<HTMLElement>(null);
@@ -86,17 +88,15 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-5 sm:p-6">
         <div className="clv-drag-handle flex items-start gap-2" {...swipe}>
-          <EditableText ariaLabel="Title" className="min-w-0 flex-1 rounded-md bg-transparent text-title font-bold focus:bg-surface-sunken" value={task.title} onSave={(title) => change({ title }, 'Renamed')} />
+          <EditableText grow ariaLabel="Title" className="min-w-0 flex-1 resize-none rounded-md bg-transparent text-title font-bold leading-snug focus:bg-surface-sunken" value={task.title} onSave={(title) => change({ title }, 'Renamed')} />
           {canManage && (
             <button
               type="button"
               className="clv-icon-btn h-9 w-9 bg-ground"
               aria-label="Delete this task"
               onClick={() => {
-                if (window.confirm(`Delete "${task.title}"? This can't be undone.`)) {
-                  actions.remove.mutate([task.id], { onSuccess: () => toast('Task deleted') });
-                  dismiss();
-                }
+                actions.removeLater([task.id], 'Task deleted');
+                dismiss();
               }}
             >
               <Trash2 aria-hidden="true" />
@@ -107,30 +107,42 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
           </button>
         </div>
 
+        {/* A task without its own date is due with its milestone; say which, so the red makes sense. */}
         {task.status !== 'done' && (task.at_risk || task.forecast_finish) && (
           <p className={`rounded-lg px-3 py-2 text-[12px] ${task.at_risk ? 'bg-danger-soft text-danger-text' : 'bg-surface-sunken text-ink-muted'}`}>
             {task.forecast_finish ? `Should be done ${fmtDate(task.forecast_finish)}` : "Doesn't fit in anyone's time yet"}
-            {task.at_risk && task.due_date && `, after its due date (${fmtDate(task.due_date)})`}.
+            {task.at_risk && due && `, after ${task.due_date ? 'its due date' : "its milestone's date"} (${fmtDate(due)})`}.
           </p>
         )}
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Status"><StatusSelect value={task.status} onChange={(status) => change({ status }, `Marked ${STATUS_LABEL[status].toLowerCase()}`)} /></Field>
-          <Field label="Assignee"><MemberSelect className="max-w-none" value={task.assignee_id} members={project.members} onChange={(assignee_id) => change({ assignee_id }, 'Reassigned')} /></Field>
-          <Field label="Due"><DateField ariaLabel="Due date" className="clv-select" value={task.due_date} onSave={(due_date) => change({ due_date }, 'Due date changed')} /></Field>
-          <Field label="Hours of work"><HoursField ariaLabel="Hours of work" className="clv-select" value={task.estimate_hours} onSave={(estimate_hours) => change({ estimate_hours }, 'Estimate changed')} /></Field>
-          <Field label="Milestone">
-            <select aria-label="Milestone" className="clv-select" value={task.milestone_id ?? ''} onChange={(e) => change({ milestone_id: e.target.value || null }, 'Moved')}>
-              <option value="">No milestone</option>
-              {project.milestones.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
-            </select>
+          <Field label="Status"><StatusSelect className="h-10 w-full px-3 [&_.clv-caret]:ml-auto" value={task.status} onChange={(status) => change({ status }, `Marked ${STATUS_LABEL[status].toLowerCase()}`)} /></Field>
+          <Field label="Assignee"><MemberSelect className="clv-field-box w-full" value={task.assignee_id} members={project.members} onChange={(assignee_id) => change({ assignee_id }, 'Reassigned')} /></Field>
+          <Field label="Due"><DateField ariaLabel="Due date" className="clv-field clv-field-box w-full" value={task.due_date} onSave={(due_date) => change({ due_date }, 'Due date changed')} /></Field>
+          <Field label="Hours of work"><HoursField ariaLabel="Hours of work" className="clv-field clv-field-box w-full" value={task.estimate_hours} onSave={(estimate_hours) => change({ estimate_hours }, 'Estimate changed')} /></Field>
+          <Field label="Milestone" wide>
+            <Menu
+              label="Milestone"
+              value={task.milestone_id}
+              options={[{ value: null as string | null, label: 'No milestone' }, ...project.milestones.map((m) => ({ value: m.id as string | null, label: m.title }))]}
+              onChange={(milestone_id) => change({ milestone_id }, 'Moved')}
+              className="clv-field clv-field-box w-full"
+            >
+              <Flag aria-hidden="true" className="clv-field-icon" />
+              <span className="min-w-0 truncate">{project.milestones.find((m) => m.id === task.milestone_id)?.title ?? 'No milestone'}</span>
+            </Menu>
           </Field>
-          <Field label="Skills">
-            <EditableText ariaLabel="Skills, comma-separated" className="clv-select" placeholder="e.g. catering" allowEmpty value={task.required_skills.join(', ')} onSave={(v) => change({ required_skills: splitSkills(v) }, 'Skills changed')} />
+          <Field label="Skills" wide>
+            <EditableText ariaLabel="Skills, comma-separated" className="clv-input h-10 px-3 text-[13px]" placeholder="e.g. catering" allowEmpty value={task.required_skills.join(', ')} onSave={(v) => change({ required_skills: splitSkills(v) }, 'Skills changed')} />
           </Field>
         </div>
 
-        {task.assignment_note && <p className="text-[12px] text-ink-muted">Why this person: {task.assignment_note}</p>}
+        {/* Notes stored before Mon 7 Dec 2026 carry dates after " · " that have since gone stale; the forecast is above. */}
+        {task.assignment_note && task.assignee_id && (
+          <p className="text-[12px] text-ink-muted">
+            Why {names.get(task.assignee_id)?.split(' ')[0] ?? 'this person'}: {task.assignment_note.split(' · ')[0]}
+          </p>
+        )}
 
         <Field label="Description">
           <EditableText multiline allowEmpty ariaLabel="Description" className="clv-input" placeholder="What does done look like?" value={task.description} onSave={(description) => change({ description }, 'Description saved')} />
@@ -149,10 +161,15 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
             {!task.depends_on.length && <span className="text-[12px] text-ink-muted">Nothing; it can start any time.</span>}
           </div>
           {others.length > 0 && (
-            <select aria-label="Add a task this one waits on" className="clv-select mt-1" value="" onChange={(e) => change({ depends_on: [...task.depends_on, e.target.value] }, 'Updated')}>
-              <option value="" disabled>Add a task it waits on</option>
-              {others.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-            </select>
+            <Menu
+              label="Add a task this one waits on"
+              options={others.map((t) => ({ value: t.id, label: t.title }))}
+              onChange={(id) => change({ depends_on: [...task.depends_on, id] }, 'Updated')}
+              className="clv-field mt-1 self-start text-ink-muted"
+            >
+              <Plus aria-hidden="true" className="clv-field-icon" />
+              Add a task it waits on
+            </Menu>
           )}
         </Field>
 
@@ -172,7 +189,7 @@ export default function TaskDrawer({ task, project, tasks, canManage, onClose }:
               ) : (
                 <span className="text-ink-muted">{describe(event, names)}{event.source === 'voice' && ' (by voice)'}</span>
               )}
-              <span className="ml-2 text-ink-subtle">{new Date(event.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+              <span className="ml-2 text-ink-subtle">{fmtAgo(event.created_at)}</span>
             </div>
           ))}
         </section>

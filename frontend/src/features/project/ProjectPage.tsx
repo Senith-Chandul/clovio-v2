@@ -1,47 +1,63 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { flushSync } from 'react-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Play, Shuffle, Sparkles } from 'lucide-react';
+import { MoreHorizontal, Play, Settings2, Shuffle, Sparkles, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import { prefetchProjectViews } from '../../api/queries';
 import AppShell from '../../layout/AppShell';
 import AssistBar from '../assist/AssistBar';
 import { ProjectChat } from '../chat/ChatThread';
 import { fmtDate, isManager } from '../../lib/format';
+import { viewTransition } from '../../lib/motion';
 import { EditableText } from '../../ui/Editable';
 import { Skeleton, SkeletonCards } from '../../ui/Skeleton';
+import Menu from '../../ui/Menu';
+import Modal from '../../ui/Modal';
 import Tabs from '../../ui/Tabs';
 import { toast } from '../../ui/toast';
 import { keys, useProject, useTasks } from '../projects/queries';
 import MeetingsPanel from './MeetingsPanel';
-import OverviewPanel from './OverviewPanel';
+import OverviewPanel, { OverviewSkeleton } from './OverviewPanel';
 import PeoplePanel from './PeoplePanel';
+import ProjectSettingsPanel from './ProjectSettingsPanel';
 import RebalanceModal from './RebalanceModal';
 import TaskBoard from './TaskBoard';
 import TaskDrawer from './TaskDrawer';
 import TaskList from './TaskList';
 import TaskTimeline from './TaskTimeline';
 
+// Overview first: it's where a project opens.
 const VIEWS = [
+  { id: 'overview', label: 'Overview' },
   { id: 'list', label: 'List' },
   { id: 'board', label: 'Board' },
   { id: 'timeline', label: 'Timeline' },
-  { id: 'overview', label: 'Overview' },
   { id: 'meetings', label: 'Meetings' },
   { id: 'chat', label: 'Chat' },
   { id: 'people', label: 'People' },
+  { id: 'settings', label: 'Settings' },
 ] as const;
 type View = (typeof VIEWS)[number]['id'];
 
 export default function ProjectPage() {
   const { id = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const view: View = VIEWS.find((v) => v.id === params.get('view'))?.id ?? 'list';
+  const urlView: View = VIEWS.find((v) => v.id === params.get('view'))?.id ?? 'overview';
+  // The view lives here as well as in the URL: the router updates the URL in a React transition, which a view
+  // transition can't wait for, so the switch itself is a plain state change (and Back/links still set it).
+  const [view, setView] = useState<View>(urlView);
+  const [shown, setShown] = useState<View>(urlView);
+  if (shown !== urlView) {
+    setShown(urlView);
+    setView(urlView);
+  }
   const taskId = params.get('task');
   const project = useProject(id);
   const tasks = useTasks(id);
   const qc = useQueryClient();
   const [rebalancing, setRebalancing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Opening a task is a step Back undoes; switching views replaces the entry, so Back leaves the project.
   const setParam = (key: string, value: string | null) =>
@@ -53,6 +69,13 @@ export default function ProjectPage() {
       },
       { replace: key === 'view' },
     );
+
+  const switchTo = (next: View) => {
+    if (next === view) return;
+    const order = (v: View) => VIEWS.findIndex((x) => x.id === v);
+    viewTransition(() => flushSync(() => setView(next)), order(next) > order(view) ? 'forward' : 'back');
+    setParam('view', next === 'overview' ? null : next);
+  };
 
   // Once the project is in, load its other views in the background so switching between them never waits.
   const ready = Boolean(project.data && tasks.data);
@@ -67,6 +90,18 @@ export default function ProjectPage() {
       qc.invalidateQueries({ queryKey: keys.projects });
     },
     onError: (error) => toast(errorMessage(error, "Couldn't rename the project.")),
+  });
+
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: () => api.delete(`/api/projects/${id}`),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: keys.project(id) });
+      qc.invalidateQueries({ queryKey: keys.projects });
+      toast(`Deleted ${project.data?.name || 'the project'}`);
+      navigate('/', { replace: true });
+    },
+    onError: (error) => toast(errorMessage(error, "Couldn't delete the project.")),
   });
 
   const start = useMutation({
@@ -105,7 +140,7 @@ export default function ProjectPage() {
     return (
       <AppShell title={project.data?.name || <Skeleton className="h-7 w-56 max-w-full align-middle" />}>
         <Skeleton className="h-11 w-full max-w-xl rounded-full" />
-        <SkeletonCards rows={6} label="Loading the project" />
+        {view === 'overview' ? <OverviewSkeleton /> : <SkeletonCards rows={6} label="Loading the project" />}
       </AppShell>
     );
   }
@@ -119,6 +154,7 @@ export default function ProjectPage() {
   const predicted = finishes.at(-1);
   const late = Boolean(predicted && p.deadline && predicted > p.deadline);
   const openTask = all.find((t) => t.id === taskId);
+  const empty = all.length === 0 && p.milestones.length === 0;
 
   const subtitle = [
     p.status === 'planning' ? 'Draft plan' : p.status === 'active' ? 'Active' : p.status === 'done' ? 'Done' : 'Archived',
@@ -129,21 +165,35 @@ export default function ProjectPage() {
 
   return (
     <AppShell
+      pageTitle={p.name || 'Untitled project'}
       title={
         canManage ? (
-          <EditableText ariaLabel="Project name" className="w-full min-w-0 rounded-md bg-transparent focus:bg-surface" placeholder="Untitled project" value={p.name} onSave={(name) => rename.mutate(name)} />
+          <EditableText grow ariaLabel="Project name" className="block w-full min-w-0 resize-none rounded-md bg-transparent focus:bg-surface" placeholder="Untitled project" value={p.name} onSave={(name) => rename.mutate(name)} />
         ) : (
           p.name || 'Untitled project'
         )
       }
       subtitle={subtitle}
       actions={
-        canManage && all.length > 0 ? (
+        canManage ? (
           <>
-            <button type="button" className="clv-btn clv-btn-secondary" onClick={() => setRebalancing(true)}>
-              <Shuffle aria-hidden="true" /> Rebalance
-            </button>
-            {p.status === 'planning' && (
+            <Menu
+              label="More for this project"
+              options={[
+                { value: 'settings', label: 'Project settings', icon: <Settings2 aria-hidden="true" className="h-4 w-4" /> },
+                ...(p.role === 'owner' ? [{ value: 'delete', label: 'Delete project', icon: <Trash2 aria-hidden="true" className="h-4 w-4 text-danger-text" /> }] : []),
+              ]}
+              onChange={(choice) => (choice === 'delete' ? setDeleting(true) : switchTo('settings'))}
+              className="clv-icon-btn"
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Menu>
+            {all.length > 0 && (
+              <button type="button" className="clv-btn clv-btn-secondary" onClick={() => setRebalancing(true)}>
+                <Shuffle aria-hidden="true" /> Rebalance
+              </button>
+            )}
+            {p.status === 'planning' && all.length > 0 && (
               <button type="button" className="clv-btn clv-btn-primary" disabled={start.isPending} onClick={() => start.mutate()}>
                 <Play aria-hidden="true" /> {start.isPending ? 'Starting…' : 'Start the project'}
               </button>
@@ -152,32 +202,44 @@ export default function ProjectPage() {
         ) : undefined
       }
     >
-      <Tabs items={VIEWS} value={view} label="Views" onChange={(v) => setParam('view', v === 'list' ? null : v)} />
+      <div className="clv-view-tabs">
+        <Tabs items={VIEWS} value={view} label="Views" onChange={switchTo} />
+      </div>
 
-      {p.status === 'planning' && (
-        <section className="clv-card gap-2">
-          {all.length === 0 && p.milestones.length === 0 ? (
-            <>
-              <p className="text-[13px] text-ink-muted">There's no plan yet.</p>
-              {canManage && (
-                <Link to={`/projects/${id}/plan`} className="clv-btn clv-btn-primary self-start">
-                  <Sparkles aria-hidden="true" /> Make the plan with Clovio
-                </Link>
-              )}
-            </>
-          ) : (
-            <p className="text-[13px] text-ink-muted">
-              This plan is a draft. Change anything you like: rename, re-date, reassign, add or delete tasks.
-              {canManage ? ' When it looks right, start the project.' : ' A manager starts the project when it looks right.'}
-            </p>
+      {/* A new project with nothing in it: the next step is the whole page, not a dashboard of zeros. */}
+      {empty ? view === 'overview' && (
+        <section className="clv-card items-center gap-3 py-14 text-center">
+          <span className="clv-stat-icon h-12 w-12"><Sparkles aria-hidden="true" className="!h-5 !w-5" /></span>
+          <h2 className="clv-card-title text-[20px]">{p.name || 'This project'} has no plan yet</h2>
+          <p className="max-w-md text-[13px] text-ink-muted">
+            {canManage
+              ? 'Clovio can turn the brief into milestones and tasks and give each one to whoever finishes it soonest. Or add the tasks yourself.'
+              : 'A manager makes the plan. It shows here once they do.'}
+          </p>
+          {canManage && (
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              <Link to={`/projects/${id}/plan`} className="clv-btn clv-btn-primary">
+                <Sparkles aria-hidden="true" /> Make the plan with Clovio
+              </Link>
+              <button type="button" className="clv-btn clv-btn-secondary bg-ground" onClick={() => switchTo('list')}>Add tasks myself</button>
+            </div>
           )}
+        </section>
+      ) : p.status === 'planning' && (
+        <section className="clv-card gap-2">
+          <p className="text-[13px] text-ink-muted">
+            This plan is a draft. Change anything you like: rename, re-date, reassign, add or delete tasks.
+            {canManage ? ' When it looks right, start the project.' : ' A manager starts the project when it looks right.'}
+          </p>
         </section>
       )}
 
+      <div className="clv-view">
       {(view === 'list' || view === 'board' || view === 'timeline') && (
         <AssistBar
           projectId={id}
           placeholder={p.status === 'planning' ? 'Ask Clovio to change the plan, e.g. add a task to book a photographer' : 'Tell Clovio what changed, e.g. supplies are delivered'}
+          short={p.status === 'planning' ? 'Ask Clovio…' : 'What changed?'}
         />
       )}
 
@@ -188,17 +250,37 @@ export default function ProjectPage() {
       ) : view === 'people' ? (
         <PeoplePanel project={p} canManage={canManage} />
       ) : view === 'overview' ? (
-        <OverviewPanel projectId={id} />
+        empty ? null : <OverviewPanel projectId={id} onRebalance={canManage && all.length > 0 ? () => setRebalancing(true) : undefined} />
       ) : view === 'meetings' ? (
         <MeetingsPanel project={p} />
       ) : view === 'chat' ? (
         <ProjectChat projectId={id} />
+      ) : view === 'settings' ? (
+        <ProjectSettingsPanel project={p} tasks={all} canManage={canManage} onPeople={() => switchTo('people')} onDelete={() => setDeleting(true)} />
       ) : (
         <TaskList project={p} tasks={all} canManage={canManage} onOpen={(t) => setParam('task', t)} />
       )}
+      </div>
 
       {openTask && <TaskDrawer task={openTask} project={p} tasks={all} canManage={canManage} onClose={() => setParam('task', null)} />}
-      {rebalancing && <RebalanceModal project={p} onClose={() => setRebalancing(false)} />}
+      <Modal isOpen={deleting} onClose={() => setDeleting(false)} title="Delete this project?" size="sm">
+        {(close) => (
+          <div className="flex flex-col gap-4">
+            <p className="text-[14px] text-ink">
+              <strong>{p.name || 'This project'}</strong> goes for everyone in it,{' '}
+              {all.length ? `with its ${all.length} ${all.length === 1 ? 'task' : 'tasks'}, its team chat and its meetings` : 'with its team chat and meetings'}. This
+              can't be undone.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="clv-btn bg-danger text-on-primary" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                {remove.isPending ? 'Deleting…' : 'Delete project'}
+              </button>
+              <button type="button" className="clv-btn clv-btn-secondary bg-ground" onClick={close}>Keep it</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+      {rebalancing && <RebalanceModal project={p} before={{ finish: predicted, atRisk }} onClose={() => setRebalancing(false)} />}
     </AppShell>
   );
 }

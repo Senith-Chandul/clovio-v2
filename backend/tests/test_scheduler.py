@@ -144,3 +144,17 @@ def test_a_false_match_is_a_skill_gap():
     job = Job(uuid.uuid4(), 2.0, None, frozenset(["av"]), frozenset(), None, True)
     slot = plan([job], [Person(uuid.uuid4(), "Travel agent", frozenset(["travel booking"]), 10)], date(2026, 11, 30))[job.id]
     assert slot.note.startswith("No one lists av")
+
+
+def test_work_waits_for_the_persons_working_days_and_fits_their_day():
+    # TODAY is a Monday. Someone who works Monday to Friday, 6-hour days, 40 hours a week: 32 hours of work takes
+    # Monday to Friday (30 hours) and two more on the next Monday, never the weekend.
+    weekdays = Person(uuid.uuid4(), "Weekdays", frozenset(), 40, work_days=frozenset(range(5)), day_hours=6)
+    slot = plan([job("Big", hours=32)], [weekdays], TODAY)[job("Big").id]
+    assert slot.finish == day(7)
+    assert free_hours(weekdays, 7, TODAY) == 30
+
+    # Starting on a Saturday, a weekdays-only person begins on Monday.
+    saturday = TODAY + timedelta(days=5)
+    later = plan([job("Small", hours=2)], [weekdays], saturday)[job("Small").id]
+    assert later.start == saturday + timedelta(days=2)

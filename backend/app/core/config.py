@@ -28,12 +28,17 @@ class Settings:
     # Password sign-up doesn't prove email ownership, and invites match people by email,
     # so it stays off unless a dev or demo setup turns it on.
     ALLOW_SIGNUP: bool = os.getenv("ALLOW_SIGNUP", "").lower() == "true"
+    # Live updates need one always-on process (services/live.py). Turn off on serverless: the web app then polls.
+    LIVE_UPDATES: bool = os.getenv("LIVE_UPDATES", "true").lower() != "false"
 
     # AI: DeepSeek first when its key is set, then Groq. Groq retires models, so the name comes from env.
     DEEPSEEK_API_KEY: str = os.getenv("DEEPSEEK_API_KEY", "")
     DEEPSEEK_MODEL: str = os.getenv("DEEPSEEK_MODEL") or "deepseek-chat"
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
     AI_MODEL: str = os.getenv("AI_MODEL") or "openai/gpt-oss-120b"
+    # Tried on Groq when AI_MODEL is over its rate limit. Groq counts tokens per minute per model (8,000 each on the
+    # free plan), so a second model roughly doubles how many commands fit in a minute. Empty turns it off.
+    AI_FALLBACK_MODEL: str = os.getenv("AI_FALLBACK_MODEL", "openai/gpt-oss-20b")
     AI_TEMPERATURE: float = float(os.getenv("AI_TEMPERATURE") or 0.3)
     WHISPER_MODEL: str = os.getenv("WHISPER_MODEL") or "whisper-large-v3-turbo"  # Groq speech to text
 

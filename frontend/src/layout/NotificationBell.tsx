@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell } from 'lucide-react';
 import { api } from '../api/client';
+import { poll } from '../api/queries';
+import { fmtAgo } from '../lib/format';
 import { usePresence } from '../lib/motion';
 import type { Notification, Notifications } from '../api/types';
 
@@ -17,7 +19,7 @@ export default function NotificationBell() {
   const { data } = useQuery({
     queryKey: KEY,
     queryFn: () => api.get<Notifications>('/api/notifications').then((r) => r.data),
-    refetchInterval: 20_000,
+    refetchInterval: poll(20_000),
   });
   // Items keep their unread look while the list is open; only the count clears.
   const markRead = useMutation({
@@ -85,7 +87,7 @@ export default function NotificationBell() {
                     <span className="min-w-0 flex-1">
                       <span className={n.read_at ? '' : 'font-semibold'}>{n.text}</span>
                       <span className="block text-[11px] text-ink-subtle">
-                        {new Date(n.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                        {fmtAgo(n.created_at)}
                       </span>
                     </span>
                   </button>

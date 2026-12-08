@@ -22,7 +22,7 @@ export default function Toaster() {
               className="min-h-9 flex-none rounded-full px-3 font-semibold text-on-inverse underline-offset-2 hover:underline"
               onClick={() => {
                 t.undo?.();
-                dismiss(t.id);
+                dismiss(t.id, true);
               }}
             >
               Undo

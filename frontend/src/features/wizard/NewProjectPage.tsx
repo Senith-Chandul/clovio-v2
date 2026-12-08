@@ -1,12 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Paperclip, Plus, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Paperclip, Plus, Sparkles, X } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { BriefOut, MemberIn, Project, QuestionsOut, Role } from '../../api/types';
 import AppShell from '../../layout/AppShell';
 import { ROLE_LABEL, splitSkills } from '../../lib/format';
 import { newId } from '../../lib/id';
+import { DateField } from '../../ui/Editable';
+import Menu from '../../ui/Menu';
 import { useMe } from '../auth/useMe';
 import { keys } from '../projects/queries';
 
@@ -166,12 +168,12 @@ export default function NewProjectPage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="deadline" className="clv-field-label">Deadline or event date</label>
-              <input id="deadline" type="date" className="clv-input" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+              <span className="clv-field-label">Deadline or event date</span>
+              <DateField ariaLabel="Deadline or event date" className="clv-field clv-field-box h-11 w-full" empty="Pick the date" value={deadline || null} onSave={(d) => setDeadline(d ?? '')} />
             </div>
             <div>
               <label htmlFor="name" className="clv-field-label">Project name</label>
-              <input id="name" className="clv-input" placeholder="Leave blank and Clovio suggests one" value={name} onChange={(e) => setName(e.target.value)} />
+              <input id="name" className="clv-input" placeholder="Clovio suggests one if blank" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
           </div>
         </section>
@@ -199,9 +201,10 @@ export default function NewProjectPage() {
               <input aria-label="Name" className="clv-input" placeholder="Name" value={p.name} onChange={(e) => update(p.key, 'name', e.target.value)} />
               <input aria-label="Skills" className="clv-input" placeholder="Skills, comma-separated" value={p.skills} onChange={(e) => update(p.key, 'skills', e.target.value)} />
               <input aria-label="Hours a week" type="number" min={0} max={100} className="clv-input" placeholder="h / wk" value={p.hours} onChange={(e) => update(p.key, 'hours', e.target.value)} />
-              <select aria-label="Role" className="clv-input" value={p.role} onChange={(e) => update(p.key, 'role', e.target.value)}>
-                {(['member', 'manager', 'owner'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
-              </select>
+              <Menu label={`Role: ${ROLE_LABEL[p.role as Role]}`} value={p.role as Role} options={(['member', 'manager', 'owner'] as Role[]).map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => update(p.key, 'role', r)} className="clv-input flex cursor-pointer items-center justify-between">
+                {ROLE_LABEL[p.role as Role]}
+                <ChevronDown aria-hidden="true" className="clv-caret" />
+              </Menu>
               <button type="button" className="clv-icon-btn bg-ground" aria-label="Remove this person" onClick={() => setPeople((rows) => rows.filter((row) => row.key !== p.key))}>
                 <X aria-hidden="true" />
               </button>

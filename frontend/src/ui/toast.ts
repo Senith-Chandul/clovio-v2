@@ -4,6 +4,8 @@ export interface Toast {
   id: number;
   text: string;
   undo?: () => void;
+  /** Runs when the toast goes without Undo being pressed: a delete waits for it. */
+  then?: () => void;
   leaving?: boolean;
 }
 
@@ -20,9 +22,10 @@ function schedule(id: number, ms: number) {
   timers.set(id, { left: ms, started: Date.now(), handle: window.setTimeout(() => dismiss(id), ms) });
 }
 
-export function dismiss(id: number) {
+export function dismiss(id: number, undone = false) {
   const t = toasts.find((x) => x.id === id);
   if (!t || t.leaving) return;
+  if (!undone) t.then?.();
   window.clearTimeout(timers.get(id)?.handle);
   timers.delete(id);
   toasts = toasts.map((x) => (x.id === id ? { ...x, leaving: true } : x));
@@ -49,7 +52,7 @@ export function resume(id: number) {
 }
 
 /** A short message at the bottom of the screen, with an optional Undo. At most three at once. */
-export function toast(text: string, options: { undo?: () => void } = {}) {
+export function toast(text: string, options: { undo?: () => void; then?: () => void } = {}) {
   const shown = toasts.filter((t) => !t.leaving);
   if (shown.length >= 3) dismiss(shown[0].id);
   const id = nextId++;

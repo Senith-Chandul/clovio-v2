@@ -14,7 +14,7 @@ from app.core.db import get_db
 from app.core.security import get_current_user
 from app.models import ConnectedAccount, Meeting, Notification, Project, ProjectMember, Provider, User
 from app.schemas import CalendarsOut, ConnectOut, MeetingIn, MeetingOut, SuggestIn, SuggestOut
-from app.services import calendars, oauth
+from app.services import calendars, notify, oauth
 
 router = APIRouter(prefix="/api", tags=["calendars"])
 
@@ -111,7 +111,7 @@ def create_meeting(body: MeetingIn, member: ProjectMember = Depends(project_memb
                       provider=account.provider, external_event_id=event_id)
     db.add(meeting)
     for person in people:
-        if person.id != organiser.id:
+        if person.id != organiser.id and notify.wants(db, person.id, project.id, "meeting"):  # the calendar invite still goes
             db.add(Notification(user_id=person.id, project_id=project.id, kind="meeting",
                                 text=f"{organiser.name} invited you to “{body.title}” on {_when(body.starts_at, person.timezone)}."))
     # Their calendars changed, so the scheduler and suggestions re-read them.

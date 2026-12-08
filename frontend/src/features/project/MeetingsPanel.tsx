@@ -1,19 +1,29 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, X } from 'lucide-react';
+import { CalendarDays, CalendarPlus, Check, ChevronDown, X } from 'lucide-react';
 import { api, errorMessage } from '../../api/client';
 import type { Meeting, MeetingIn, Project, SuggestOut } from '../../api/types';
 import { q } from '../../api/queries';
+import { fmtTime, fmtWhen } from '../../lib/format';
+import { DateField } from '../../ui/Editable';
+import Avatar from '../../ui/Avatar';
+import Menu from '../../ui/Menu';
 import Modal from '../../ui/Modal';
 import { Skeleton } from '../../ui/Skeleton';
 import { toast } from '../../ui/toast';
 import { useMe } from '../auth/useMe';
 
 const LENGTHS = [15, 30, 45, 60, 90, 120];
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-/** The value a datetime-local input wants: local time, to the minute. */
+const length = (n: number) => (n < 60 ? `${n} min` : `${n / 60} h`);
+const when = fmtWhen;
+// Start times every 15 minutes through a long working day; Suggest a time fills in any other.
+const TIMES = Array.from({ length: (22 - 7) * 4 + 1 }, (_, i) => {
+  const t = `${String(7 + Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`;
+  return { value: t, label: t };
+});
+const today = () => new Date().toLocaleDateString('en-CA');
+/** A start time as the day and time fields hold it: local time to the minute, "2026-12-08T09:30". */
 const localInput = (iso: string) => {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -43,6 +53,7 @@ function NewMeeting({ project, onClose }: { project: Project; onClose: () => voi
   });
   const submit = (e: FormEvent, close: () => void) => {
     e.preventDefault();
+    if (start.length < 16) return toast('Pick a day and a time, or use Suggest a time.');
     create.mutate({ title, starts_at: new Date(start).toISOString(), minutes, attendee_ids: invited, location, description: '' }, { onSuccess: close });
   };
   const toggle = (id: string) => {
@@ -63,23 +74,33 @@ function NewMeeting({ project, onClose }: { project: Project; onClose: () => voi
           {others.length === 0 && <p className="text-[13px] text-ink-muted">Nobody else is in this project yet.</p>}
           <div className="flex flex-wrap gap-2">
             {others.map((m) => (
-              <label key={m.user_id} className={`clv-chip cursor-pointer ${invited.includes(m.user_id) ? 'clv-chip-info' : ''}`}>
+              <label key={m.user_id} className="clv-toggle">
                 <input type="checkbox" className="sr-only" checked={invited.includes(m.user_id)} onChange={() => toggle(m.user_id)} />
-                {m.name}
+                <Avatar name={m.name} size="sm" />
+                {m.name.split(' ')[0]}
+                <Check aria-hidden="true" className="clv-toggle-tick" />
               </label>
             ))}
           </div>
         </fieldset>
         <div className="flex flex-wrap items-start gap-3">
           <div>
-            <label htmlFor="meeting-length" className="clv-field-label">How long</label>
-            <select id="meeting-length" className="clv-select" value={minutes} onChange={(e) => { setMinutes(Number(e.target.value)); suggest.reset(); }}>
-              {LENGTHS.map((n) => <option key={n} value={n}>{n < 60 ? `${n} min` : `${n / 60} h`}</option>)}
-            </select>
+            <span className="clv-field-label">How long</span>
+            <Menu label={`How long: ${length(minutes)}`} value={minutes} options={LENGTHS.map((n) => ({ value: n, label: length(n) }))} onChange={(n) => { setMinutes(n); suggest.reset(); }} className="clv-input flex w-32 cursor-pointer items-center justify-between">
+              {length(minutes)}
+              <ChevronDown aria-hidden="true" className="clv-caret" />
+            </Menu>
           </div>
-          <div className="min-w-48 flex-1">
-            <label htmlFor="meeting-start" className="clv-field-label">When</label>
-            <input id="meeting-start" type="datetime-local" required className="clv-input" value={start} onChange={(e) => setStart(e.target.value)} />
+          {/* Wide enough for a day and a time side by side; on a phone it takes its own row. */}
+          <div className="min-w-64 flex-1">
+            <span className="clv-field-label">When</span>
+            <div className="flex gap-2">
+              <DateField ariaLabel="Meeting date" className="clv-field clv-field-box h-11 min-w-0 flex-1" empty="Pick a day" value={start.slice(0, 10) || null} onSave={(d) => setStart(d ? `${d}T${start.slice(11, 16) || '09:00'}` : '')} />
+              <Menu label={`Start time: ${start.slice(11, 16) || 'not set'}`} value={start.slice(11, 16) || undefined} options={TIMES} onChange={(t) => setStart(`${start.slice(0, 10) || today()}T${t}`)} className="clv-input flex h-11 w-28 flex-none cursor-pointer items-center justify-between">
+                {start.slice(11, 16) || <span className="text-ink-subtle">Time</span>}
+                <ChevronDown aria-hidden="true" className="clv-caret" />
+              </Menu>
+            </div>
           </div>
         </div>
         <div className="space-y-2">
@@ -130,6 +151,7 @@ export default function MeetingsPanel({ project }: { project: Project }) {
   const qc = useQueryClient();
   const { data: me } = useMe();
   const [creating, setCreating] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const meetings = useQuery(q.meetings(project.id));
   const cancel = useMutation({
     mutationFn: (m: Meeting) => api.delete(`/api/meetings/${m.id}`),
@@ -151,7 +173,13 @@ export default function MeetingsPanel({ project }: { project: Project }) {
         </button>
       </div>
       {meetings.isError && <p className="text-sm text-danger-text">{errorMessage(meetings.error, "Couldn't load meetings.")}</p>}
-      {meetings.data?.length === 0 && <p className="text-[13px] text-ink-muted">No meetings coming up.</p>}
+      {meetings.data?.length === 0 && (
+        <div className="flex flex-col items-center gap-2 py-10 text-center">
+          <span className="clv-stat-icon"><CalendarDays aria-hidden="true" /></span>
+          <h3 className="text-[15px] font-bold">No meetings coming up</h3>
+          <p className="max-w-sm text-[13px] text-ink-muted">Set one up and Clovio suggests a time when everyone with a connected calendar is free.</p>
+        </div>
+      )}
       {meetings.isPending && (
         <div className="grid gap-3 md:grid-cols-2" role="status" aria-label="Loading meetings">
           <Skeleton className="h-28 w-full rounded-[var(--radius-xl)]" />
@@ -165,15 +193,19 @@ export default function MeetingsPanel({ project }: { project: Project }) {
               <div className="min-w-0">
                 <h3 className="truncate">{m.title}</h3>
                 <div className="clv-event-when">
-                  {when(m.starts_at)} – {new Date(m.ends_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                  {when(m.starts_at)} – {fmtTime(m.ends_at)}
                 </div>
               </div>
-              {m.organizer_id === me?.id && (
-                <button type="button" className="clv-event-open" aria-label={`Cancel ${m.title}`} title="Cancel the meeting"
-                  disabled={cancel.isPending} onClick={() => window.confirm(`Cancel “${m.title}” for everyone?`) && cancel.mutate(m)}>
+              {/* Cancelling tells every attendee, so it asks once, in place. */}
+              {m.organizer_id === me?.id && (confirming === m.id ? (
+                <button type="button" autoFocus className="clv-btn clv-btn-sm flex-none bg-danger text-on-primary" disabled={cancel.isPending} onBlur={() => setConfirming(null)} onClick={() => { setConfirming(null); cancel.mutate(m); }}>
+                  Cancel for everyone?
+                </button>
+              ) : (
+                <button type="button" className="clv-event-open" aria-label={`Cancel ${m.title}`} title="Cancel the meeting" disabled={cancel.isPending} onClick={() => setConfirming(m.id)}>
                   <X aria-hidden="true" />
                 </button>
-              )}
+              ))}
             </div>
             {m.location && <div className="clv-event-where">{m.location}</div>}
             <div className="clv-event-where">
